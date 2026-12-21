@@ -79,7 +79,7 @@ async function begin(file, form) {
   return started;
 }
 
-function showProcessing({ title, status, progress, failureReason }) {
+function showProcessing({ videoId, title, status, progress, failureReason }) {
   $('processing').hidden = false;
   $('processing-title').textContent = title;
   $('processing-bar').value = progress;
@@ -90,6 +90,8 @@ function showProcessing({ title, status, progress, failureReason }) {
     FAILED: `Processing failed: ${failureReason}`,
   }[status] ?? status;
   $('retry').hidden = status !== 'FAILED';
+  $('watch-link').hidden = status !== 'READY';
+  $('watch-link').href = `watch.html?v=${videoId}`;
 }
 
 /** Updates arrive live. Asking now and then as well covers a dropped connection. */
