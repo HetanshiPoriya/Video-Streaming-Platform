@@ -2,6 +2,7 @@ package com.hetanshi.streamtube.api.video;
 
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -30,6 +31,15 @@ public interface VideoRepository extends JpaRepository<Video, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT v FROM Video v WHERE v.id = :id")
     Optional<Video> lockById(UUID id);
+
+    @Query("""
+            SELECT v FROM Video v
+            WHERE v.channelId = :channelId AND v.status NOT IN :hidden
+              AND (v.createdAt < :createdBefore OR (v.createdAt = :createdBefore AND v.id < :idBefore))
+            ORDER BY v.createdAt DESC, v.id DESC
+            """)
+    List<Video> findStudioPage(UUID channelId, Collection<VideoStatus> hidden, Instant createdBefore, UUID idBefore,
+                               Limit limit);
 
     long countByChannelIdAndCreatedAtAfter(UUID channelId, Instant since);
 

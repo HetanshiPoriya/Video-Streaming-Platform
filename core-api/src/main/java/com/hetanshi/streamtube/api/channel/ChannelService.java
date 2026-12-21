@@ -35,6 +35,11 @@ public class ChannelService {
     }
 
     @Transactional(readOnly = true)
+    public ChannelResponse getById(UUID channelId) {
+        return channels.findById(channelId).map(ChannelResponse::from).orElseThrow(this::notFound);
+    }
+
+    @Transactional(readOnly = true)
     public UUID idOfOwner(UUID ownerId) {
         return channels.findByOwnerId(ownerId).map(Channel::getId).orElseThrow(this::notFound);
     }

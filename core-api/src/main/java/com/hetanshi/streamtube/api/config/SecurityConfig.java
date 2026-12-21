@@ -51,6 +51,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/auth/**").permitAll()
                         .requestMatchers("/api/channels/me").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/channels/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/videos/*").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/stream/**", "/thumbs/**").permitAll()
                         .requestMatchers("/actuator/health").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers(HttpMethod.GET, "/*.html", "/js/**", "/css/**").permitAll()

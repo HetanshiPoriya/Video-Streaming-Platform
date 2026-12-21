@@ -17,8 +17,10 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -118,7 +120,42 @@ public class Video {
         this.description = description;
         this.category = category;
         this.visibility = visibility;
-        this.tags = new HashSet<>(tags);
+        this.tags = normalize(tags);
+    }
+
+    /** Changes the given fields and leaves those that are null. */
+    public void edit(String title, String description, Category category, Visibility visibility, Set<String> tags) {
+        this.title = title == null ? this.title : title.trim();
+        this.description = description == null ? this.description : description;
+        this.category = category == null ? this.category : category;
+        this.visibility = visibility == null ? this.visibility : visibility;
+        if (tags != null) {
+            this.tags.clear();
+            this.tags.addAll(normalize(tags));
+        }
+        this.updatedAt = Instant.now();
+        publishIfPublic();
+    }
+
+    private static Set<String> normalize(Set<String> tags) {
+        return tags.stream().map(tag -> tag.trim().toLowerCase(Locale.ROOT))
+                .collect(Collectors.toCollection(HashSet::new));
+    }
+
+    /** The publishing date is set once, even if the video is hidden and shown again later. */
+    private void publishIfPublic() {
+        if (status == VideoStatus.READY && visibility == Visibility.PUBLIC && publishedAt == null) {
+            this.publishedAt = Instant.now();
+        }
+    }
+
+    public void markDeleted() {
+        moveTo(VideoStatus.DELETED);
+    }
+
+    /** True when anyone who has the link may watch the video. */
+    public boolean isStreamable() {
+        return status == VideoStatus.READY && visibility != Visibility.PRIVATE;
     }
 
     public void markUploaded() {
@@ -154,9 +191,7 @@ public class Video {
         this.renditions = List.copyOf(result.renditions());
         this.hlsPrefix = result.hlsPrefix();
         this.thumbnailKey = result.thumbnailKey();
-        if (visibility == Visibility.PUBLIC) {
-            this.publishedAt = Instant.now();
-        }
+        publishIfPublic();
         return true;
     }
 
@@ -245,6 +280,34 @@ public class Video {
 
     public String getTitle() {
         return title;
+    }
+
+    public String getDescription() {
+        return description;
+    }
+
+    public Category getCategory() {
+        return category;
+    }
+
+    public Set<String> getTags() {
+        return tags;
+    }
+
+    public BigDecimal getDurationSec() {
+        return durationSec;
+    }
+
+    public List<String> getRenditions() {
+        return renditions;
+    }
+
+    public Instant getPublishedAt() {
+        return publishedAt;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
     }
 
     public Visibility getVisibility() {

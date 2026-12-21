@@ -10,6 +10,8 @@ public final class Topics {
     public static final String VIDEO_READY = "video.ready";
     public static final String VIDEO_FAILED = "video.failed";
     public static final String VIDEO_PUBLISHED = "video.published";
+    public static final String VIDEO_UPDATED = "video.updated";
+    public static final String VIDEO_DELETED = "video.deleted";
 
     private Topics() {
     }

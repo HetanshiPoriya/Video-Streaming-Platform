@@ -19,7 +19,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -67,7 +66,7 @@ public class UploadService {
             Video video = Video.newUpload(videoId, channelId, title(request), request.fileName(),
                     request.sizeBytes(), key, uploadId, props.partSize().toBytes());
             video.describe(request.description(), request.category(),
-                    request.visibility() == null ? Visibility.PRIVATE : request.visibility(), tags(request));
+                    request.visibility() == null ? Visibility.PRIVATE : request.visibility(), request.tags() == null ? Set.of() : request.tags());
             videos.save(video);
             return new InitUploadResponse(videoId, uploadId, video.getPartSizeBytes(), video.getTotalParts());
         } catch (RuntimeException e) {
@@ -185,11 +184,6 @@ public class UploadService {
         }
         String name = request.fileName().replaceFirst("(?<=.)\\.[^.]*$", "").trim();
         return name.substring(0, Math.min(name.length(), 200));
-    }
-
-    private static Set<String> tags(InitUploadRequest request) {
-        return request.tags() == null ? Set.of() : request.tags().stream()
-                .map(tag -> tag.trim().toLowerCase(Locale.ROOT)).collect(Collectors.toSet());
     }
 
     /** Keeps only characters that are harmless in storage keys and file paths. */

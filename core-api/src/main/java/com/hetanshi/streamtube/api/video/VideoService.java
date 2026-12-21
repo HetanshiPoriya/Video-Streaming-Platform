@@ -1,0 +1,164 @@
+package com.hetanshi.streamtube.api.video;
+
+import com.hetanshi.streamtube.api.channel.ChannelResponse;
+import com.hetanshi.streamtube.api.channel.ChannelService;
+import com.hetanshi.streamtube.api.common.ApiException;
+import com.hetanshi.streamtube.api.outbox.Outbox;
+import com.hetanshi.streamtube.api.video.VideoDtos.ChannelSummary;
+import com.hetanshi.streamtube.api.video.VideoDtos.StudioPage;
+import com.hetanshi.streamtube.api.video.VideoDtos.StudioVideo;
+import com.hetanshi.streamtube.api.video.VideoDtos.UpdateVideoRequest;
+import com.hetanshi.streamtube.api.video.VideoDtos.VideoResponse;
+import com.hetanshi.streamtube.common.events.Topics;
+import com.hetanshi.streamtube.common.events.VideoDeleted;
+import com.hetanshi.streamtube.common.events.VideoPublished;
+import com.hetanshi.streamtube.common.events.VideoUpdated;
+import java.time.DateTimeException;
+import java.time.Instant;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.data.domain.Limit;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Watching, editing and deleting videos. */
+@Service
+public class VideoService {
+
+    private static final int PAGE_SIZE = 20;
+
+    private final VideoRepository videos;
+    private final ChannelService channels;
+    private final WatchPositions positions;
+    private final Outbox outbox;
+
+    public VideoService(VideoRepository videos, ChannelService channels, WatchPositions positions, Outbox outbox) {
+        this.videos = videos;
+        this.channels = channels;
+        this.positions = positions;
+        this.outbox = outbox;
+    }
+
+    /** @param viewerId null for a visitor who is not signed in */
+    @Transactional(readOnly = true)
+    public VideoResponse details(UUID viewerId, UUID videoId) {
+        return respond(viewerId, visible(viewerId, videoId));
+    }
+
+    @Transactional
+    public VideoResponse update(UUID ownerId, UUID videoId, UpdateVideoRequest request) {
+        Video video = lockOwned(ownerId, videoId);
+        boolean wasPublished = video.getPublishedAt() != null;
+        video.edit(request.title(), request.description(), request.category(), request.visibility(), request.tags());
+        if (wasPublished) {
+            outbox.add(Topics.VIDEO_UPDATED, videoId, new VideoUpdated(videoId));
+        } else if (video.getPublishedAt() != null) {
+            outbox.add(Topics.VIDEO_PUBLISHED, videoId, new VideoPublished(videoId));
+        }
+        return respond(ownerId, video);
+    }
+
+    @Transactional
+    public void delete(UUID ownerId, UUID videoId) {
+        Video video = lockOwned(ownerId, videoId);
+        video.markDeleted();
+        if (video.getPublishedAt() != null) {
+            outbox.add(Topics.VIDEO_DELETED, videoId, new VideoDeleted(videoId));
+        }
+    }
+
+    @Transactional
+    public void savePosition(UUID viewerId, UUID videoId, int positionSec) {
+        Video video = visible(viewerId, videoId);
+        if (video.getStatus() != VideoStatus.READY) {
+            throw ApiException.conflict("INVALID_STATE", "The video cannot be watched yet");
+        }
+        positions.save(viewerId, videoId, Math.min(positionSec, video.getDurationSec().intValue()));
+    }
+
+    /** All of the owner's videos in any status, newest first. */
+    @Transactional(readOnly = true)
+    public StudioPage studio(UUID ownerId, String cursor) {
+        Cursor after = Cursor.parse(cursor);
+        List<Video> found = videos.findStudioPage(channels.idOfOwner(ownerId),
+                Set.of(VideoStatus.ABORTED, VideoStatus.DELETED), after.createdAt(), after.id(), Limit.of(PAGE_SIZE + 1));
+        List<Video> page = found.subList(0, Math.min(found.size(), PAGE_SIZE));
+        String next = found.size() > PAGE_SIZE ? Cursor.of(page.getLast()).toString() : null;
+        return new StudioPage(page.stream().map(VideoService::studioVideo).toList(), next);
+    }
+
+    /** Fails unless anyone with the link may watch the video. Private playback needs signed links, which come later. */
+    @Transactional(readOnly = true)
+    public void requireStreamable(UUID videoId) {
+        videos.findById(videoId).filter(Video::isStreamable).orElseThrow(VideoService::notFound);
+    }
+
+    private Video visible(UUID viewerId, UUID videoId) {
+        Video video = videos.findById(videoId).orElseThrow(VideoService::notFound);
+        boolean owner = viewerId != null && video.getStatus() != VideoStatus.DELETED
+                && viewerId.equals(channels.ownerOf(video.getChannelId()));
+        if (!owner && !video.isStreamable()) {
+            throw notFound(); // do not reveal that a private video exists
+        }
+        return video;
+    }
+
+    private Video lockOwned(UUID ownerId, UUID videoId) {
+        return videos.lockOwned(videoId, ownerId)
+                .filter(video -> video.getStatus() != VideoStatus.DELETED && video.getStatus() != VideoStatus.ABORTED)
+                .orElseThrow(VideoService::notFound);
+    }
+
+    private VideoResponse respond(UUID viewerId, Video video) {
+        ChannelResponse channel = channels.getById(video.getChannelId());
+        Integer resumeAt = viewerId == null || video.getStatus() != VideoStatus.READY ? null
+                : positions.resumeAt(viewerId, video.getId(), video.getDurationSec().doubleValue()).orElse(null);
+        return new VideoResponse(video.getId(), video.getTitle(), video.getDescription(), video.getCategory(),
+                Set.copyOf(video.getTags()), video.getVisibility(), video.getStatus(),
+                new ChannelSummary(channel.handle(), channel.name()), video.getDurationSec(), video.getRenditions(),
+                video.isStreamable() ? "/stream/" + video.getId() + "/master.m3u8" : null, thumbnailUrl(video),
+                video.getCreatedAt(), video.getPublishedAt(), resumeAt);
+    }
+
+    private static StudioVideo studioVideo(Video video) {
+        return new StudioVideo(video.getId(), video.getTitle(), video.getVisibility(), video.getStatus(),
+                video.getProcessingProgress(), video.getFailureReason(), video.getDurationSec(), thumbnailUrl(video),
+                video.getCreatedAt());
+    }
+
+    private static String thumbnailUrl(Video video) {
+        return video.isStreamable() ? "/thumbs/" + video.getId() + ".jpg" : null;
+    }
+
+    private static ApiException notFound() {
+        return ApiException.notFound("VIDEO_NOT_FOUND", "Video not found");
+    }
+
+    /** The last video of a page. Unlike a page number, it stays correct when new videos are added. */
+    private record Cursor(Instant createdAt, UUID id) {
+
+        private static final Cursor START = new Cursor(Instant.parse("9999-01-01T00:00:00Z"), new UUID(0, 0));
+
+        static Cursor of(Video video) {
+            return new Cursor(video.getCreatedAt(), video.getId());
+        }
+
+        static Cursor parse(String text) {
+            if (text == null) {
+                return START;
+            }
+            String[] parts = text.split("_", 2);
+            try {
+                return new Cursor(Instant.parse(parts[0]), UUID.fromString(parts[1]));
+            } catch (DateTimeException | IllegalArgumentException | ArrayIndexOutOfBoundsException e) {
+                throw ApiException.badRequest("INVALID_CURSOR", "The cursor is not valid");
+            }
+        }
+
+        @Override
+        public String toString() {
+            return createdAt + "_" + id;
+        }
+    }
+}

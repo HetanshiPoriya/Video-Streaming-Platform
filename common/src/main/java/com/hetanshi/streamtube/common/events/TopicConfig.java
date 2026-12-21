@@ -21,7 +21,7 @@ public class TopicConfig {
     KafkaAdmin.NewTopics topics() {
         return new KafkaAdmin.NewTopics(Stream.concat(
                 Stream.of(Topics.VIDEO_UPLOADED, Topics.VIDEO_PROGRESS, Topics.VIDEO_READY, Topics.VIDEO_FAILED,
-                        Topics.VIDEO_PUBLISHED).map(name -> topic(name, PARTITIONS)),
+                        Topics.VIDEO_PUBLISHED, Topics.VIDEO_UPDATED, Topics.VIDEO_DELETED).map(name -> topic(name, PARTITIONS)),
                 Stream.of(topic(Topics.VIDEO_UPLOADED_DLT, 1))).toArray(NewTopic[]::new));
     }
 
