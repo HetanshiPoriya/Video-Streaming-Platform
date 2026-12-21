@@ -1,0 +1,31 @@
+:root {
+  color-scheme: light dark;
+  --accent: #c4302b;
+  --line: light-dark(#d5d5d5, #444);
+  --muted: light-dark(#5c5c5c, #aaa);
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+[hidden] { display: none !important; }
+header {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: .75rem 1.25rem; border-bottom: 1px solid var(--line);
+}
+main { max-width: 34rem; margin: 2rem auto; padding: 0 1.25rem; }
+h1 { font-size: 1.5rem; }
+label { display: block; margin-bottom: 1rem; }
+input, select, textarea {
+  display: block; width: 100%; margin-top: .25rem; padding: .5rem;
+  font: inherit; border: 1px solid var(--line); border-radius: 6px;
+}
+button {
+  padding: .5rem 1.25rem; font: inherit; cursor: pointer;
+  color: #fff; background: var(--accent); border: 0; border-radius: 6px;
+}
+button:disabled { opacity: .5; cursor: default; }
+button.link { color: inherit; background: none; text-decoration: underline; }
+progress { width: 100%; height: 1rem; accent-color: var(--accent); }
+details { margin-top: 1.5rem; }
+summary { cursor: pointer; margin-bottom: 1rem; }
+.hint, #numbers { color: var(--muted); }
+#message.error { color: light-dark(#b00020, #ff8a80); }

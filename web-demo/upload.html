@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Upload · StreamTube</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header>
+    <strong>StreamTube</strong>
+    <button id="logout" class="link" hidden>Log out</button>
+  </header>
+
+  <main>
+    <section id="account" hidden>
+      <h1>Sign in to upload</h1>
+      <form id="login-form">
+        <label>Email <input name="email" type="email" autocomplete="username" required></label>
+        <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+        <button>Log in</button>
+      </form>
+      <details>
+        <summary>Create an account</summary>
+        <form id="register-form">
+          <label>Email <input name="email" type="email" autocomplete="username" required></label>
+          <label>Password <input name="password" type="password" minlength="8" maxlength="72"
+                                 autocomplete="new-password" required></label>
+          <label>Handle <input name="handle" pattern="@?[A-Za-z0-9_]{3,30}" placeholder="@yourname"
+                               title="3-30 letters, digits or underscores" required></label>
+          <label>Channel name <input name="channelName" maxlength="100" required></label>
+          <button>Create account</button>
+        </form>
+      </details>
+    </section>
+
+    <section id="upload" hidden>
+      <h1>Upload a video</h1>
+      <p id="resume-hint" class="hint" hidden></p>
+      <form id="upload-form">
+        <label>Video file <input id="file" type="file" accept="video/*,.mkv" required></label>
+        <div id="details">
+          <label>Title <input name="title" maxlength="200" placeholder="Uses the file name if empty"></label>
+          <label>Description <textarea name="description" maxlength="5000" rows="3"></textarea></label>
+          <label>Visibility
+            <select name="visibility">
+              <option value="PRIVATE">Private</option>
+              <option value="UNLISTED">Unlisted</option>
+              <option value="PUBLIC">Public</option>
+            </select>
+          </label>
+        </div>
+        <button id="start">Upload</button>
+      </form>
+
+      <div id="progress" hidden>
+        <progress id="bar" max="1" value="0" aria-label="Upload progress"></progress>
+        <p id="numbers"></p>
+        <button id="pause" type="button">Pause</button>
+        <button id="cancel" type="button" class="link">Cancel upload</button>
+      </div>
+    </section>
+
+    <p id="message" role="status"></p>
+  </main>
+  <script type="module" src="js/upload-page.js"></script>
+</body>
+</html>
