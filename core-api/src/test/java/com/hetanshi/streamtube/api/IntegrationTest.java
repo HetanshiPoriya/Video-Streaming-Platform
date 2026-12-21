@@ -27,7 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
         "streamtube.upload.part-size=5MB"
 })
 @EmbeddedKafka(partitions = 6, topics = {Topics.VIDEO_UPLOADED, Topics.VIDEO_PROGRESS, Topics.VIDEO_READY,
-        Topics.VIDEO_FAILED, Topics.VIDEO_PUBLISHED},
+        Topics.VIDEO_FAILED, Topics.VIDEO_PUBLISHED, Topics.VIDEO_UPDATED, Topics.VIDEO_DELETED},
         bootstrapServersProperty = "spring.kafka.bootstrap-servers")
 @AutoConfigureMockMvc
 abstract class IntegrationTest {
