@@ -1,0 +1,37 @@
+spring:
+  application:
+    name: transcoder-worker
+  main:
+    web-application-type: none
+  config:
+    import:
+      - "optional:file:./.env[.properties]"
+      - "optional:file:../.env[.properties]"
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: transcoders
+      auto-offset-reset: earliest
+      max-poll-records: 1            # one video at a time
+      properties:
+        # Longer than any job may take, or Kafka would give a running job to another worker.
+        max.poll.interval.ms: 10800000
+    listener:
+      ack-mode: manual_immediate     # a job counts as done only after it succeeded
+      concurrency: 1                 # FFmpeg already uses several cores; run more workers instead
+
+streamtube:
+  storage:
+    endpoint: ${S3_ENDPOINT:http://localhost:9000}
+    public-endpoint: ${S3_PUBLIC_ENDPOINT:http://localhost:9000}
+    access-key: ${S3_ACCESS_KEY}
+    secret-key: ${S3_SECRET_KEY}
+    raw-bucket: raw-uploads
+    processed-bucket: processed
+    thumbnail-bucket: thumbnails
+  worker:
+    ffmpeg: ${FFMPEG_PATH:ffmpeg}
+    ffprobe: ${FFPROBE_PATH:ffprobe}
+    max-duration: 4h
+    transcode-timeout: 2h
+    retry-delay: 10s

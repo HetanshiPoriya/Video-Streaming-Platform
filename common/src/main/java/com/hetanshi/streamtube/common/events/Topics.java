@@ -4,6 +4,12 @@ package com.hetanshi.streamtube.common.events;
 public final class Topics {
 
     public static final String VIDEO_UPLOADED = "video.uploaded";
+    /** Jobs that kept failing, kept for inspection. */
+    public static final String VIDEO_UPLOADED_DLT = "video.uploaded.DLT";
+    public static final String VIDEO_PROGRESS = "video.progress";
+    public static final String VIDEO_READY = "video.ready";
+    public static final String VIDEO_FAILED = "video.failed";
+    public static final String VIDEO_PUBLISHED = "video.published";
 
     private Topics() {
     }

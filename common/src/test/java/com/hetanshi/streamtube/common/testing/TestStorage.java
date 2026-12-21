@@ -1,4 +1,4 @@
-package com.hetanshi.streamtube.api;
+package com.hetanshi.streamtube.common.testing;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -14,11 +14,11 @@ import java.util.stream.Stream;
 import org.springframework.util.FileSystemUtils;
 
 /** A real, temporary SeaweedFS server, stopped when the tests end. */
-final class TestStorage {
+public final class TestStorage {
 
-    static final String ACCESS_KEY = "test-access";
-    static final String SECRET_KEY = "test-secret-key";
-    static final String ENDPOINT = start();
+    public static final String ACCESS_KEY = "test-access";
+    public static final String SECRET_KEY = "test-secret-key";
+    public static final String ENDPOINT = start();
 
     private TestStorage() {
     }
