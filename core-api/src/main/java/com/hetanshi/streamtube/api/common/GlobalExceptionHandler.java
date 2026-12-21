@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import software.amazon.awssdk.core.exception.SdkException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
@@ -35,6 +36,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     ResponseEntity<ApiError> handleConstraint(DataIntegrityViolationException ex, HttpServletRequest request) {
         log.warn("Constraint violation on {}", request.getRequestURI());
         return respond(HttpStatus.CONFLICT, "CONFLICT", "The request conflicts with existing data", request);
+    }
+
+    @ExceptionHandler
+    ResponseEntity<ApiError> handleStorage(SdkException ex, HttpServletRequest request) {
+        log.error("Object storage failed on {}", request.getRequestURI(), ex);
+        return respond(HttpStatus.SERVICE_UNAVAILABLE, "STORAGE_UNAVAILABLE",
+                "Video storage is unavailable, please try again", request);
     }
 
     @ExceptionHandler

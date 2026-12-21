@@ -16,6 +16,25 @@ spring:
       ddl-auto: validate   # Flyway owns the schema
     properties:
       hibernate.jdbc.time_zone: UTC
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      properties:
+        # Fail fast when Kafka is down; the outbox keeps the event and tries again later.
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+  task:
+    scheduling:
+      pool:
+        size: 4
+  web:
+    resources:
+      # The demo pages are served from the source folder during development.
+      static-locations:
+        - "classpath:/static/"
+        - "file:./web-demo/"
+        - "file:../web-demo/"
 
 server:
   port: ${SERVER_PORT:8080}
@@ -36,3 +55,22 @@ streamtube:
     issuer: streamtube
     access-token-ttl: 15m
     refresh-token-ttl: 7d
+  events:
+    enabled: ${EVENTS_ENABLED:true}
+    poll-interval: 500ms
+  storage:
+    endpoint: ${S3_ENDPOINT:http://localhost:9000}
+    # Presigned URLs are signed for one host, so this must be the address the browser uses.
+    public-endpoint: ${S3_PUBLIC_ENDPOINT:http://localhost:9000}
+    access-key: ${S3_ACCESS_KEY}
+    secret-key: ${S3_SECRET_KEY}
+    raw-bucket: raw-uploads
+    processed-bucket: processed
+    thumbnail-bucket: thumbnails
+  upload:
+    part-size: 10MB            # S3 requires at least 5 MB for every part but the last
+    max-file-size: 5GB
+    max-uploads-per-day: 20
+    url-ttl: 30m
+    abandoned-after: 24h
+    allowed-origins: ${WEB_ORIGINS:http://localhost:8080}
