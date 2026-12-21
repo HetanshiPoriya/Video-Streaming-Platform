@@ -1,12 +1,15 @@
 import { api, login, logout, register, restoreSession } from './api.js';
+import { watchVideoStatus } from './live.js';
 import { Uploader } from './uploader.js';
 
 const SAVED_KEY = 'streamtube.upload';
+const POLL_MS = 10_000;
 const $ = id => document.getElementById(id);
 
 let uploader = null;
 let session = null;
 let running = false;
+let stopWatching = () => {};
 
 // The browser cannot keep a chosen file across a page reload, so an unfinished upload is
 // remembered here and continues when the same file is chosen again.
@@ -76,6 +79,49 @@ async function begin(file, form) {
   return started;
 }
 
+function showProcessing({ title, status, progress, failureReason }) {
+  $('processing').hidden = false;
+  $('processing-title').textContent = title;
+  $('processing-bar').value = progress;
+  $('processing-text').textContent = {
+    UPLOADED: 'Waiting to be processed…',
+    PROCESSING: `Processing ${progress}%`,
+    READY: 'Your video is ready.',
+    FAILED: `Processing failed: ${failureReason}`,
+  }[status] ?? status;
+  $('retry').hidden = status !== 'FAILED';
+}
+
+/** Updates arrive live. Asking now and then as well covers a dropped connection. */
+function watchProcessing(videoId) {
+  stopWatching();
+  let timer = null;
+  let closeSocket = () => {};
+  const stop = () => {
+    clearInterval(timer);
+    closeSocket();
+  };
+  const update = status => {
+    if (status.videoId !== videoId) return;
+    showProcessing(status);
+    if (status.status === 'READY' || status.status === 'FAILED') stop();
+  };
+  const poll = () => api('GET', `/api/videos/${videoId}/processing`).then(update).catch(() => {});
+  $('retry').onclick = async () => {
+    try {
+      const status = await api('POST', `/api/videos/${videoId}/processing/retry`);
+      watchProcessing(videoId);
+      update(status);
+    } catch (error) {
+      say(error.message, true);
+    }
+  };
+  stopWatching = stop;
+  timer = setInterval(poll, POLL_MS);
+  closeSocket = watchVideoStatus(update);
+  poll();
+}
+
 async function run() {
   running = true;
   $('pause').textContent = 'Pause';
@@ -85,7 +131,8 @@ async function run() {
       saved.clear();
       $('upload-form').reset();
       showForm();
-      say('Upload complete. The video is waiting to be processed.');
+      say('Upload complete.');
+      watchProcessing(session.videoId);
     } else {
       $('pause').textContent = 'Continue';
       say('Paused.');
@@ -155,6 +202,8 @@ handleAccount('register-form', register);
 
 $('logout').addEventListener('click', async () => {
   uploader?.pause();
+  stopWatching();
+  $('processing').hidden = true;
   show(false);
   say('');
   await logout().catch(() => { /* the local session is gone either way */ });

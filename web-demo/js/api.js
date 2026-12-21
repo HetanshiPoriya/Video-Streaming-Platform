@@ -1,7 +1,7 @@
 // Talks to the REST API and renews the access token when it expires.
 
 const REFRESH_KEY = 'streamtube.refreshToken';
-let accessToken = null;
+let token = null;
 let refreshing = null;
 
 export class ApiError extends Error {
@@ -15,7 +15,7 @@ export class ApiError extends Error {
 async function call(method, path, body) {
   const headers = {};
   if (body) headers['Content-Type'] = 'application/json';
-  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  if (token) headers.Authorization = `Bearer ${token}`;
   const response = await fetch(path, { method, headers, body: body && JSON.stringify(body) });
   const text = await response.text();
   let data = null;
@@ -23,6 +23,8 @@ async function call(method, path, body) {
   if (!response.ok) throw new ApiError(response.status, data);
   return data;
 }
+
+export const accessToken = () => token;
 
 export async function api(method, path, body) {
   try {
@@ -35,7 +37,7 @@ export async function api(method, path, body) {
 }
 
 function keep(tokens) {
-  accessToken = tokens.accessToken;
+  token = tokens.accessToken;
   localStorage.setItem(REFRESH_KEY, tokens.refreshToken);
 }
 
@@ -52,7 +54,7 @@ function refresh() {
 }
 
 function forget() {
-  accessToken = null;
+  token = null;
   localStorage.removeItem(REFRESH_KEY);
 }
 

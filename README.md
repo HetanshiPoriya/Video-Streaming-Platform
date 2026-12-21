@@ -2,13 +2,13 @@
 
 A video streaming backend: resumable uploads of large files, transcoding to several qualities, and adaptive playback, with channels, subscriptions, comments and search.
 
-Built in phases. **Phases 1 and 2 are complete:** accounts, channels and resumable uploads.
+Built in phases. **Phases 1 and 2 are complete:** accounts, channels and resumable uploads. **Phase 3 is written and tested except for the conversion itself,** which has not run with a real FFmpeg yet.
 
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Accounts, channels, API foundation | Done |
 | 2 | Resumable multipart uploads | Done |
-| 3 | FFmpeg transcoding pipeline (HLS) | Planned |
+| 3 | FFmpeg transcoding pipeline (HLS) | Built, needs a run with real FFmpeg |
 | 4 | Adaptive playback through Nginx | Planned |
 | 5 | Views, reactions, comments, subscriptions | Planned |
 | 6 | Search, feed, trending, recommendations | Planned |
@@ -18,7 +18,7 @@ Built in phases. **Phases 1 and 2 are complete:** accounts, channels and resumab
 
 ## Stack
 
-Java 21, Spring Boot 4, PostgreSQL, Flyway, Spring Security (JWT), SeaweedFS (S3-compatible storage), Kafka, OpenAPI. Later phases add FFmpeg, Nginx, Redis and Elasticsearch.
+Java 21, Spring Boot 4, PostgreSQL, Flyway, Spring Security (JWT), SeaweedFS (S3-compatible storage), Kafka, FFmpeg, WebSocket (STOMP), OpenAPI. Later phases add Nginx, Redis and Elasticsearch.
 
 ## Run it locally
 
@@ -49,7 +49,15 @@ You need JDK 21 or newer and PostgreSQL. Maven comes with the project.
 
 5. Open <http://localhost:8080/upload.html> to upload a video, or <http://localhost:8080/swagger-ui.html> for the API docs.
 
-Kafka is optional for now. While `EVENTS_ENABLED=false`, events wait in the outbox table; set it to `true` once Kafka runs on `localhost:9092` and they are sent.
+### Processing videos
+
+Uploading works with the steps above. To process the uploads you also need [Kafka](https://kafka.apache.org/quickstart) on `localhost:9092` and [FFmpeg](https://ffmpeg.org/download.html) on the `PATH` (or set `FFMPEG_PATH` and `FFPROBE_PATH` in `.env`). Then set `EVENTS_ENABLED=true`, restart the API and start a worker:
+
+```sh
+java -jar transcoder-worker/target/transcoder-worker-0.1.0-SNAPSHOT.jar
+```
+
+Start more workers to process more videos at once, up to six. While `EVENTS_ENABLED=false`, finished uploads wait in the outbox table and are sent later.
 
 Flyway creates the tables on first start. `docker-compose.yml` offers the infrastructure in containers as an alternative; it has not been tested yet.
 
@@ -60,6 +68,8 @@ Flyway creates the tables on first start. `docker-compose.yml` offers the infras
 ```
 
 The tests start temporary PostgreSQL, SeaweedFS and Kafka servers by themselves, so they need neither Docker nor your data. SeaweedFS must be downloaded first: `scripts/storage.ps1 -InstallOnly`, or point `SEAWEEDFS_BIN` at your own copy.
+
+The pipeline tests replace FFmpeg with a small stand-in program. `RealFfmpegTest` converts real clips and checks that all qualities line up; it is skipped when FFmpeg is not installed.
 
 ## API
 
@@ -77,6 +87,10 @@ The tests start temporary PostgreSQL, SeaweedFS and Kafka servers by themselves,
 | GET | `/api/videos/{id}/uploads/status` | Owner | Parts that storage already has |
 | POST | `/api/videos/{id}/uploads/complete` | Owner | Join the parts and queue processing |
 | DELETE | `/api/videos/{id}/uploads` | Owner | Cancel the upload |
+| GET | `/api/videos/{id}/processing` | Owner | Processing status and progress |
+| POST | `/api/videos/{id}/processing/retry` | Owner | Process a failed video again |
+
+Live progress arrives over STOMP at `/ws`: connect with an `Authorization: Bearer` header and subscribe to `/user/queue/video-status`.
 
 Every error has the same shape:
 
@@ -114,13 +128,32 @@ sequenceDiagram
 
 After an interruption the browser asks which parts storage already has and sends only the rest. Uploads with no activity for 24 hours are aborted, which frees their storage.
 
+## How a video is processed
+
+```mermaid
+flowchart LR
+    U[video.uploaded] --> W[Worker]
+    W --> P[Probe and check the file]
+    P --> C[Convert to HLS, one FFmpeg run]
+    C --> T[Thumbnail]
+    T --> S[(Storage)]
+    S --> R[video.ready]
+    P -. not a usable video .-> F[video.failed]
+    C -. fails 3 times .-> D[video.uploaded.DLT] --> F
+    W -. every 5% .-> G[video.progress]
+    R & F & G --> A[API] --> B[Uploader's browser]
+```
+
+A video gets every quality from 360p, 480p, 720p and 1080p that is not larger than the original. Keyframes sit at the same points in all of them, so a player can switch at any segment.
+
 ## Project layout
 
 ```
-common/      shared by all services: events, storage client, error format
-core-api/    the REST API, split into modules: auth, channel, video, upload, outbox
-web-demo/    demo web pages in plain HTML and JavaScript
-scripts/     local development helpers
+common/              shared by all services: events, storage client, error format
+core-api/            the REST API, split into modules: auth, channel, video, upload, outbox
+transcoder-worker/   converts uploaded videos, run as many as needed
+web-demo/            demo web pages in plain HTML and JavaScript
+scripts/             local development helpers
 ```
 
 ## Decision log
@@ -141,3 +174,10 @@ scripts/     local development helpers
 | Transactional outbox | Send to Kafka directly | A crash or Kafka outage cannot lose an event or send one for a change that was rolled back |
 | The publisher takes only the oldest unsent event per video | Plain `FOR UPDATE SKIP LOCKED` | With several publishers, plain skipping could send one video's events out of order |
 | The API serves the demo pages for now | A separate web server | Nginx takes over in the playback phase |
+| Workers are a separate application | Convert inside the API | Converting uses all the CPU it gets and must scale on its own |
+| A job is acknowledged only after its result is in Kafka | Automatic acknowledgement | If a worker crashes, another one takes over the job |
+| Each finished job leaves a result file, which a repeated job announces again | Ask the API whether the video is ready | Workers need no access to the API, and a crash just before the announcement loses nothing |
+| Qualities are chosen by the shorter side | By height | A portrait phone video would otherwise count as larger than it is |
+| Videos below 360p keep their own size | Always produce 360p | Upscaling adds bytes but no detail |
+| FFmpeg may open only the local file | Its defaults | A crafted video could otherwise make the server fetch other addresses |
+| Live updates over WebSocket, plus a slow poll | Only one of them | Updates are instant, and a dropped connection cannot leave the page stuck |
