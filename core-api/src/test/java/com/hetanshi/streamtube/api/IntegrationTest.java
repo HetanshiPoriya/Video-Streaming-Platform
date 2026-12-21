@@ -1,6 +1,7 @@
 package com.hetanshi.streamtube.api;
 
 import com.hetanshi.streamtube.common.events.Topics;
+import com.hetanshi.streamtube.common.testing.TestStorage;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -20,12 +21,13 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Runs the whole application against temporary PostgreSQL, SeaweedFS and Kafka servers. No Docker needed. */
-@SpringBootTest(properties = {
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "streamtube.events.enabled=true",
         "streamtube.events.poll-interval=1h", // tests publish by hand
         "streamtube.upload.part-size=5MB"
 })
-@EmbeddedKafka(partitions = 6, topics = Topics.VIDEO_UPLOADED,
+@EmbeddedKafka(partitions = 6, topics = {Topics.VIDEO_UPLOADED, Topics.VIDEO_PROGRESS, Topics.VIDEO_READY,
+        Topics.VIDEO_FAILED, Topics.VIDEO_PUBLISHED},
         bootstrapServersProperty = "spring.kafka.bootstrap-servers")
 @AutoConfigureMockMvc
 abstract class IntegrationTest {
