@@ -58,6 +58,10 @@ public class Channel {
         return id;
     }
 
+    public UUID getOwnerId() {
+        return ownerId;
+    }
+
     public String getHandle() {
         return handle;
     }

@@ -18,6 +18,9 @@ spring:
       hibernate.jdbc.time_zone: UTC
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: core-api
+      auto-offset-reset: earliest
     producer:
       properties:
         # Fail fast when Kafka is down; the outbox keeps the event and tries again later.

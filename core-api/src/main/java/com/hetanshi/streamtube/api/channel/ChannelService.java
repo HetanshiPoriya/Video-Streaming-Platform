@@ -39,6 +39,11 @@ public class ChannelService {
         return channels.findByOwnerId(ownerId).map(Channel::getId).orElseThrow(this::notFound);
     }
 
+    @Transactional(readOnly = true)
+    public UUID ownerOf(UUID channelId) {
+        return channels.findById(channelId).map(Channel::getOwnerId).orElseThrow(this::notFound);
+    }
+
     @Transactional
     public ChannelResponse updateOwn(UUID ownerId, UpdateChannelRequest request) {
         Channel channel = channels.findByOwnerId(ownerId).orElseThrow(this::notFound);

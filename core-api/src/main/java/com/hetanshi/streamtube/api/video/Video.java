@@ -1,6 +1,7 @@
 package com.hetanshi.streamtube.api.video;
 
 import com.hetanshi.streamtube.api.common.ApiException;
+import com.hetanshi.streamtube.common.events.VideoReady;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
@@ -11,10 +12,15 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "videos")
@@ -57,8 +63,27 @@ public class Video {
     private Long partSizeBytes;
     private Integer totalParts;
 
+    @Column(nullable = false)
+    private short processingProgress;
+
     @Column(columnDefinition = "text")
     private String failureReason;
+
+    @Column(precision = 10, scale = 2)
+    private BigDecimal durationSec;
+    private Integer sourceWidth;
+    private Integer sourceHeight;
+
+    /** Names of the available qualities, such as "720p". */
+    @JdbcTypeCode(SqlTypes.JSON)
+    private List<String> renditions;
+
+    @Column(length = 500)
+    private String hlsPrefix;
+    @Column(length = 500)
+    private String thumbnailKey;
+
+    private Instant publishedAt;
 
     @Column(nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
@@ -103,6 +128,64 @@ public class Video {
     public void markAborted(String reason) {
         moveTo(VideoStatus.ABORTED);
         this.failureReason = reason;
+    }
+
+    /** Returns false when the update is out of date and was ignored. */
+    public boolean updateProgress(int percent) {
+        if (!isInProcessing()) {
+            return false;
+        }
+        startProcessing();
+        this.processingProgress = (short) Math.clamp(percent, 0, 100);
+        return true;
+    }
+
+    /** Returns false when the result was already recorded, or the video has been deleted since. */
+    public boolean markReady(VideoReady result) {
+        if (!isInProcessing()) {
+            return false;
+        }
+        startProcessing();
+        moveTo(VideoStatus.READY);
+        this.processingProgress = 100;
+        this.durationSec = BigDecimal.valueOf(result.durationSec()).setScale(2, RoundingMode.HALF_UP);
+        this.sourceWidth = result.width();
+        this.sourceHeight = result.height();
+        this.renditions = List.copyOf(result.renditions());
+        this.hlsPrefix = result.hlsPrefix();
+        this.thumbnailKey = result.thumbnailKey();
+        if (visibility == Visibility.PUBLIC) {
+            this.publishedAt = Instant.now();
+        }
+        return true;
+    }
+
+    public boolean markFailed(String reason) {
+        if (!isInProcessing()) {
+            return false;
+        }
+        startProcessing();
+        moveTo(VideoStatus.FAILED);
+        this.failureReason = reason;
+        return true;
+    }
+
+    /** Puts a failed video back in the queue. */
+    public void retry() {
+        moveTo(VideoStatus.UPLOADED);
+        this.processingProgress = 0;
+        this.failureReason = null;
+    }
+
+    private boolean isInProcessing() {
+        return status == VideoStatus.UPLOADED || status == VideoStatus.PROCESSING;
+    }
+
+    /** Progress and results come from different topics, so a result can arrive before any progress. */
+    private void startProcessing() {
+        if (status == VideoStatus.UPLOADED) {
+            moveTo(VideoStatus.PROCESSING);
+        }
     }
 
     private void moveTo(VideoStatus next) {
@@ -154,6 +237,26 @@ public class Video {
 
     public int getTotalParts() {
         return totalParts;
+    }
+
+    public UUID getChannelId() {
+        return channelId;
+    }
+
+    public String getTitle() {
+        return title;
+    }
+
+    public Visibility getVisibility() {
+        return visibility;
+    }
+
+    public int getProcessingProgress() {
+        return processingProgress;
+    }
+
+    public String getFailureReason() {
+        return failureReason;
     }
 
     public Instant getUpdatedAt() {
