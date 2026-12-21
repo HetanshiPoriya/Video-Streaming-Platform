@@ -1,5 +1,6 @@
 package com.hetanshi.streamtube.api;
 
+import com.hetanshi.streamtube.common.events.Topics;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -8,6 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -17,8 +19,14 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Runs the whole application against a real, temporary PostgreSQL. No setup or Docker needed. */
-@SpringBootTest
+/** Runs the whole application against temporary PostgreSQL, SeaweedFS and Kafka servers. No Docker needed. */
+@SpringBootTest(properties = {
+        "streamtube.events.enabled=true",
+        "streamtube.events.poll-interval=1h", // tests publish by hand
+        "streamtube.upload.part-size=5MB"
+})
+@EmbeddedKafka(partitions = 6, topics = Topics.VIDEO_UPLOADED,
+        bootstrapServersProperty = "spring.kafka.bootstrap-servers")
 @AutoConfigureMockMvc
 abstract class IntegrationTest {
 
@@ -36,6 +44,10 @@ abstract class IntegrationTest {
         registry.add("spring.datasource.username", () -> "postgres");
         registry.add("spring.datasource.password", () -> "postgres");
         registry.add("streamtube.auth.jwt-secret", () -> "test-only-secret-that-is-long-enough-for-hs256");
+        registry.add("streamtube.storage.endpoint", () -> TestStorage.ENDPOINT);
+        registry.add("streamtube.storage.public-endpoint", () -> TestStorage.ENDPOINT);
+        registry.add("streamtube.storage.access-key", () -> TestStorage.ACCESS_KEY);
+        registry.add("streamtube.storage.secret-key", () -> TestStorage.SECRET_KEY);
     }
 
     private static EmbeddedPostgres startPostgres() {
