@@ -2,14 +2,14 @@
 
 A video streaming backend: resumable uploads of large files, transcoding to several qualities, and adaptive playback, with channels, subscriptions, comments and search.
 
-Built in phases. **Phases 1 and 2 are complete:** accounts, channels and resumable uploads. **Phase 3 is written and tested except for the conversion itself,** which has not run with a real FFmpeg yet.
+Built in phases. **Phases 1 to 4 are complete:** accounts, resumable uploads, transcoding and adaptive playback. The Nginx cache in front of the API is configured but has not been run yet.
 
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Accounts, channels, API foundation | Done |
 | 2 | Resumable multipart uploads | Done |
-| 3 | FFmpeg transcoding pipeline (HLS) | Built, needs a run with real FFmpeg |
-| 4 | Adaptive playback through Nginx | Planned |
+| 3 | FFmpeg transcoding pipeline (HLS) | Done |
+| 4 | Adaptive playback, resume, video management | Done, Nginx cache untested |
 | 5 | Views, reactions, comments, subscriptions | Planned |
 | 6 | Search, feed, trending, recommendations | Planned |
 | 7 | Notifications, private videos, playlists | Planned |
@@ -18,7 +18,7 @@ Built in phases. **Phases 1 and 2 are complete:** accounts, channels and resumab
 
 ## Stack
 
-Java 21, Spring Boot 4, PostgreSQL, Flyway, Spring Security (JWT), SeaweedFS (S3-compatible storage), Kafka, FFmpeg, WebSocket (STOMP), OpenAPI. Later phases add Nginx, Redis and Elasticsearch.
+Java 21, Spring Boot 4, PostgreSQL, Flyway, Spring Security (JWT), SeaweedFS (S3-compatible storage), Kafka, FFmpeg, WebSocket (STOMP), OpenAPI. Nginx (optional cache). Later phases add Redis and Elasticsearch.
 
 ## Run it locally
 
@@ -57,7 +57,13 @@ Uploading works with the steps above. To process the uploads you also need [Kafk
 java -jar transcoder-worker/target/transcoder-worker-0.1.0-SNAPSHOT.jar
 ```
 
+When a video is ready, set it to Unlisted or Public on <http://localhost:8080/studio.html> and open it from there. The pages use the browser's own HLS player, which current Chromium browsers and Safari have; Firefox on the desktop does not.
+
 Start more workers to process more videos at once, up to six. While `EVENTS_ENABLED=false`, finished uploads wait in the outbox table and are sent later.
+
+### Nginx (optional)
+
+The API can serve everything by itself. [infra/nginx/nginx.conf](infra/nginx/nginx.conf) puts Nginx in front as a small CDN on <http://localhost:8000>: it serves the pages, forwards API calls and caches video files, and reports `HIT` or `MISS` in the `X-Cache-Status` header. The start command is in the file. This setup has not been run yet.
 
 Flyway creates the tables on first start. `docker-compose.yml` offers the infrastructure in containers as an alternative; it has not been tested yet.
 
@@ -69,7 +75,7 @@ Flyway creates the tables on first start. `docker-compose.yml` offers the infras
 
 The tests start temporary PostgreSQL, SeaweedFS and Kafka servers by themselves, so they need neither Docker nor your data. SeaweedFS must be downloaded first: `scripts/storage.ps1 -InstallOnly`, or point `SEAWEEDFS_BIN` at your own copy.
 
-The pipeline tests replace FFmpeg with a small stand-in program. `RealFfmpegTest` converts real clips and checks that all qualities line up; it is skipped when FFmpeg is not installed.
+The pipeline tests replace FFmpeg with a small stand-in program. `RealFfmpegTest` converts real clips and checks that all qualities line up; it is skipped when FFmpeg is neither on the `PATH` nor set in the `FFMPEG_PATH` and `FFPROBE_PATH` environment variables.
 
 ## API
 
@@ -87,6 +93,13 @@ The pipeline tests replace FFmpeg with a small stand-in program. `RealFfmpegTest
 | GET | `/api/videos/{id}/uploads/status` | Owner | Parts that storage already has |
 | POST | `/api/videos/{id}/uploads/complete` | Owner | Join the parts and queue processing |
 | DELETE | `/api/videos/{id}/uploads` | Owner | Cancel the upload |
+| GET | `/api/videos/{id}` | Public, private ones owner only | Details, playback address and where you stopped |
+| PATCH | `/api/videos/{id}` | Owner | Edit title, description, category, tags or visibility |
+| DELETE | `/api/videos/{id}` | Owner | Delete the video |
+| PUT | `/api/videos/{id}/progress` | Signed in | Save the watch position |
+| GET | `/api/studio/videos?cursor=` | Signed in | Own videos in any status, 20 per page |
+| GET | `/stream/{id}/master.m3u8` | Public | Playlists and segments of a video that is not private |
+| GET | `/thumbs/{id}.jpg` | Public | Thumbnail of a video that is not private |
 | GET | `/api/videos/{id}/processing` | Owner | Processing status and progress |
 | POST | `/api/videos/{id}/processing/retry` | Owner | Process a failed video again |
 
@@ -146,13 +159,20 @@ flowchart LR
 
 A video gets every quality from 360p, 480p, 720p and 1080p that is not larger than the original. Keyframes sit at the same points in all of them, so a player can switch at any segment.
 
+## How a video is played
+
+The player loads `master.m3u8`, which lists the qualities, and then fetches 6-second segments. It picks the quality of each next segment by the measured connection speed. The page saves the position every 15 seconds, on pause and on leaving, and continues there next time unless the viewer had barely started or was almost done.
+
+Known limits: private videos cannot be played yet, not even by their owner, until signed links arrive in phase 7. Deleting a video hides it at once, but its files stay in storage. After a video becomes private, a cache may keep serving copies for up to an hour.
+
 ## Project layout
 
 ```
 common/              shared by all services: events, storage client, error format
-core-api/            the REST API, split into modules: auth, channel, video, upload, outbox
+core-api/            the REST API, split into modules: auth, channel, video, upload, playback, outbox
 transcoder-worker/   converts uploaded videos, run as many as needed
 web-demo/            demo web pages in plain HTML and JavaScript
+infra/               Nginx configuration
 scripts/             local development helpers
 ```
 
@@ -173,7 +193,7 @@ scripts/             local development helpers
 | SeaweedFS for storage | MinIO | MinIO's open-source server is archived and gets no security updates; both speak the S3 API |
 | Transactional outbox | Send to Kafka directly | A crash or Kafka outage cannot lose an event or send one for a change that was rolled back |
 | The publisher takes only the oldest unsent event per video | Plain `FOR UPDATE SKIP LOCKED` | With several publishers, plain skipping could send one video's events out of order |
-| The API serves the demo pages for now | A separate web server | Nginx takes over in the playback phase |
+| The API also serves the demo pages | Only Nginx | The project runs without Nginx |
 | Workers are a separate application | Convert inside the API | Converting uses all the CPU it gets and must scale on its own |
 | A job is acknowledged only after its result is in Kafka | Automatic acknowledgement | If a worker crashes, another one takes over the job |
 | Each finished job leaves a result file, which a repeated job announces again | Ask the API whether the video is ready | Workers need no access to the API, and a crash just before the announcement loses nothing |
@@ -181,3 +201,9 @@ scripts/             local development helpers
 | Videos below 360p keep their own size | Always produce 360p | Upscaling adds bytes but no detail |
 | FFmpeg may open only the local file | Its defaults | A crafted video could otherwise make the server fetch other addresses |
 | Live updates over WebSocket, plus a slow poll | Only one of them | Updates are instant, and a dropped connection cannot leave the page stuck |
+| Video files are read through the API, with Nginx as a cache in front | Nginx reads a public bucket | Storage stays private, one place decides who may watch, and the cache still takes the load |
+| Cached video files expire after an hour | Keep them for a week | The files never change, but a video can become private |
+| The browser's own HLS player | A JavaScript player library | No dependency; the cost is no playback in desktop Firefox |
+| Private videos answer 404 to others | 403 | A 403 would confirm that the video exists |
+| Page cursors in the studio list | Page numbers | New uploads cannot shift the list and cause repeats |
+| Watch positions in PostgreSQL | Redis with a periodic flush | Simple and durable; one small write per viewer every 15 seconds |
