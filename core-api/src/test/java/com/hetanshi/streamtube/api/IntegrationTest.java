@@ -1,0 +1,82 @@
+package com.hetanshi.streamtube.api;
+
+import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/** Runs the whole application against a real, temporary PostgreSQL. No setup or Docker needed. */
+@SpringBootTest
+@AutoConfigureMockMvc
+abstract class IntegrationTest {
+
+    private static final EmbeddedPostgres POSTGRES = startPostgres();
+
+    @Autowired
+    protected MockMvc mvc;
+
+    @Autowired
+    protected JsonMapper json;
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", () -> POSTGRES.getJdbcUrl("postgres", "postgres"));
+        registry.add("spring.datasource.username", () -> "postgres");
+        registry.add("spring.datasource.password", () -> "postgres");
+        registry.add("streamtube.auth.jwt-secret", () -> "test-only-secret-that-is-long-enough-for-hs256");
+    }
+
+    private static EmbeddedPostgres startPostgres() {
+        try {
+            return EmbeddedPostgres.start();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    protected record Account(String email, String handle, String accessToken, String refreshToken) {
+    }
+
+    protected Account register() throws Exception {
+        String unique = UUID.randomUUID().toString().substring(0, 8);
+        String email = "user_" + unique + "@example.com";
+        String handle = "user_" + unique;
+        JsonNode tokens = read(post("/api/auth/register", registration(email, handle))).get("tokens");
+        return new Account(email, handle,
+                tokens.get("accessToken").asString(), tokens.get("refreshToken").asString());
+    }
+
+    protected static String registration(String email, String handle) {
+        return """
+                {"email":"%s","password":"correct-horse","handle":"%s","channelName":"My Channel"}
+                """.formatted(email, handle);
+    }
+
+    protected static String refreshBody(String token) {
+        return "{\"refreshToken\":\"" + token + "\"}";
+    }
+
+    protected ResultActions post(String path, String body) throws Exception {
+        return send(MockMvcRequestBuilders.post(path), body);
+    }
+
+    protected ResultActions send(MockHttpServletRequestBuilder request, String body) throws Exception {
+        return mvc.perform(request.contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    protected JsonNode read(ResultActions result) throws Exception {
+        return json.readTree(result.andReturn().getResponse().getContentAsString());
+    }
+}
