@@ -42,6 +42,8 @@ import tools.jackson.databind.json.JsonMapper;
         "streamtube.views.flush-interval=1h",
         "streamtube.trending.refresh-interval=1h",
         "streamtube.notifications.poll-interval=1h",
+        "streamtube.monitoring.backlog-interval=1h",
+        "management.server.port=0",
         "streamtube.upload.part-size=5MB"
 })
 @EmbeddedKafka(partitions = 6, topics = {Topics.VIDEO_UPLOADED, Topics.VIDEO_PROGRESS, Topics.VIDEO_READY,

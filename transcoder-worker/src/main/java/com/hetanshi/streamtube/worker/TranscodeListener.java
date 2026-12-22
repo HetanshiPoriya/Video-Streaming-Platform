@@ -8,6 +8,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.TopicPartition;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.annotation.KafkaListener;
@@ -37,7 +38,10 @@ class TranscodeListener {
     /** Acknowledged only at the end, so the job of a crashed worker goes to another one. */
     @KafkaListener(topics = Topics.VIDEO_UPLOADED)
     void onUploaded(ConsumerRecord<String, String> message, Acknowledgment ack) throws IOException {
-        service.process(json.readValue(message.value(), VideoUploaded.class));
+        // The id is in every log line of the job, also in the lines of other classes.
+        try (var ignored = MDC.putCloseable("videoId", message.key())) {
+            service.process(json.readValue(message.value(), VideoUploaded.class));
+        }
         ack.acknowledge();
     }
 

@@ -2,6 +2,8 @@ package com.hetanshi.streamtube.api.engagement;
 
 import com.hetanshi.streamtube.api.common.Signer;
 import com.hetanshi.streamtube.api.video.VideoService;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -15,11 +17,15 @@ public class ViewService {
     private final JdbcClient jdbc;
     private final VideoService videos;
     private final Signer signer;
+    private final Counter countedViews;
+    private final Counter ignoredViews;
 
-    public ViewService(JdbcClient jdbc, VideoService videos, Signer signer) {
+    public ViewService(JdbcClient jdbc, VideoService videos, Signer signer, MeterRegistry meters) {
         this.jdbc = jdbc;
         this.videos = videos;
         this.signer = signer;
+        this.countedViews = meters.counter("streamtube.views", "result", "counted");
+        this.ignoredViews = meters.counter("streamtube.views", "result", "ignored");
     }
 
     /** @param viewerId null for a guest, who is recognised by address and browser instead */
@@ -37,6 +43,9 @@ public class ViewService {
                 """).params(videoId, viewer).update();
         if (counted == 1) {
             jdbc.sql("INSERT INTO pending_views (video_id) VALUES (?)").param(videoId).update();
+            countedViews.increment();
+        } else {
+            ignoredViews.increment();
         }
     }
 

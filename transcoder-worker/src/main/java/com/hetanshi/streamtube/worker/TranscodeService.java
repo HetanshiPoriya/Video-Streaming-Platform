@@ -4,6 +4,8 @@ import com.hetanshi.streamtube.common.events.VideoReady;
 import com.hetanshi.streamtube.common.events.VideoUploaded;
 import com.hetanshi.streamtube.worker.ffmpeg.Ffmpeg;
 import com.hetanshi.streamtube.worker.ffmpeg.ProbeResult;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,12 +27,15 @@ public class TranscodeService {
     private final WorkerEvents events;
     private final Ffmpeg ffmpeg;
     private final WorkerProperties props;
+    private final MeterRegistry meters;
 
-    TranscodeService(WorkerStorage storage, WorkerEvents events, Ffmpeg ffmpeg, WorkerProperties props) {
+    TranscodeService(WorkerStorage storage, WorkerEvents events, Ffmpeg ffmpeg, WorkerProperties props,
+                     MeterRegistry meters) {
         this.storage = storage;
         this.events = events;
         this.ffmpeg = ffmpeg;
         this.props = props;
+        this.meters = meters;
     }
 
     public void process(VideoUploaded job) throws IOException {
@@ -44,16 +49,22 @@ public class TranscodeService {
             return;
         }
 
+        Timer.Sample time = Timer.start(meters);
+        String outcome = "error";
         Path work = Files.createTempDirectory("transcode-");
         try {
             VideoReady result = transcode(job, work);
             storage.saveResult(result);
             events.ready(result);
+            outcome = "ready";
+            meters.counter("streamtube.transcode.media.seconds").increment(result.durationSec());
             log.info("Video {} is ready in {}", videoId, result.renditions());
         } catch (InvalidMediaException e) {
             log.info("Video {} was rejected: {}", videoId, e.getMessage());
             events.failed(videoId, e.getMessage());
+            outcome = "rejected";
         } finally {
+            time.stop(meters.timer("streamtube.transcode", "result", outcome));
             FileSystemUtils.deleteRecursively(work);
         }
     }

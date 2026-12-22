@@ -21,6 +21,10 @@ spring:
     consumer:
       group-id: core-api
       auto-offset-reset: earliest
+    listener:
+      observation-enabled: true    # continues the trace of the message
+    template:
+      observation-enabled: true
     producer:
       properties:
         # Fail fast when Kafka is down; the outbox keeps the event and tries again later.
@@ -45,10 +49,31 @@ server:
   forward-headers-strategy: native
 
 management:
+  server:
+    # A separate port that other computers cannot reach: metrics tell a lot about a system.
+    port: ${METRICS_PORT:8081}
+    address: ${METRICS_ADDRESS:127.0.0.1}
   endpoints:
     web:
       exposure:
-        include: health
+        include: health, prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      slo:
+        http.server.requests: 5ms, 10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2500ms, 5s
+  observations:
+    enable:
+      spring.security: false       # a dozen timings per request that nobody looks at
+  tracing:
+    export:
+      zipkin:
+        # Only sending is optional. Trace ids are always in the log and passed on to the worker.
+        enabled: ${TRACING_ENABLED:false}
+        endpoint: ${ZIPKIN_ENDPOINT:http://localhost:9411/api/v2/spans}
+    sampling:
+      probability: ${TRACING_SAMPLING:1.0}
 
 springdoc:
   swagger-ui:
@@ -69,6 +94,8 @@ streamtube:
     refresh-interval: 10m
   notifications:
     poll-interval: 5s
+  monitoring:
+    backlog-interval: 15s
   storage:
     endpoint: ${S3_ENDPOINT:http://localhost:9000}
     # Presigned URLs are signed for one host, so this must be the address the browser uses.

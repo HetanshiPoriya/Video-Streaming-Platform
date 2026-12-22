@@ -10,6 +10,8 @@ import com.hetanshi.streamtube.common.events.VideoUploaded;
 import com.hetanshi.streamtube.common.storage.StorageProperties;
 import com.hetanshi.streamtube.common.testing.TestStorage;
 import com.hetanshi.streamtube.worker.ffmpeg.FakeFfmpeg;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -18,6 +20,7 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Stream;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.common.header.Headers;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -60,6 +63,8 @@ class TranscodePipelineTest {
     StorageProperties buckets;
     @Autowired
     JsonMapper json;
+    @Autowired
+    MeterRegistry meters;
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -105,6 +110,21 @@ class TranscodePipelineTest {
                 .map(message -> json.readValue(message.value(), VideoProgress.class).percent()).toList();
         assertThat(progress).isSorted().startsWith(0, 10).endsWith(90).hasSizeLessThan(20);
         Awaitility.await().atMost(Duration.ofSeconds(5)).until(() -> workDirectories() == 0);
+    }
+
+    @Test
+    void theResultBelongsToTheTraceOfTheUploadAndIsMeasured() {
+        double secondsBefore = meters.counter("streamtube.transcode.media.seconds").count();
+        UUID id = UUID.randomUUID();
+        put(id, "width=640\nheight=360\nduration=5\n");
+        var sent = kafka.send(Topics.VIDEO_UPLOADED, id.toString(), job(id)).join().getProducerRecord();
+
+        ConsumerRecord<String, String> ready = await(id, Topics.VIDEO_READY, 1).getFirst();
+        assertThat(traceId(ready.headers())).isNotNull().isEqualTo(traceId(sent.headers()));
+        Awaitility.await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+            assertThat(meters.counter("streamtube.transcode.media.seconds").count()).isEqualTo(secondsBefore + 5);
+            assertThat(meters.get("streamtube.transcode").tag("result", "ready").timer().count()).isPositive();
+        });
     }
 
     @Test
@@ -188,6 +208,11 @@ class TranscodePipelineTest {
 
     private String job(UUID id) {
         return json.writeValueAsString(new VideoUploaded(id, "raw/" + id, 1));
+    }
+
+    /** The header looks like version-traceId-spanId-flags. */
+    private static String traceId(Headers headers) {
+        return new String(headers.lastHeader("traceparent").value(), StandardCharsets.UTF_8).split("-")[1];
     }
 
     private static List<ConsumerRecord<String, String>> await(UUID id, String topic, int count) {

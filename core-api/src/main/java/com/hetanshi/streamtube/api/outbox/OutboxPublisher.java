@@ -1,5 +1,6 @@
 package com.hetanshi.streamtube.api.outbox;
 
+import com.hetanshi.streamtube.api.monitoring.TraceContinuation;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -24,18 +25,21 @@ public class OutboxPublisher {
     private static final Logger log = LoggerFactory.getLogger(OutboxPublisher.class);
     private static final Duration PAUSE_AFTER_FAILURE = Duration.ofSeconds(10);
 
-    private record Row(long id, String topic, String aggregateId, String payload) {
+    private record Row(long id, String topic, String aggregateId, String payload, String traceparent) {
     }
 
     private final JdbcClient jdbc;
     private final KafkaTemplate<String, String> kafka;
     private final TransactionTemplate transaction;
+    private final TraceContinuation trace;
     private volatile Instant pausedUntil = Instant.MIN;
 
-    public OutboxPublisher(JdbcClient jdbc, KafkaTemplate<String, String> kafka, TransactionTemplate transaction) {
+    public OutboxPublisher(JdbcClient jdbc, KafkaTemplate<String, String> kafka, TransactionTemplate transaction,
+                           TraceContinuation trace) {
         this.jdbc = jdbc;
         this.kafka = kafka;
         this.transaction = transaction;
+        this.trace = trace;
     }
 
     @Scheduled(fixedDelayString = "${streamtube.events.poll-interval}",
@@ -57,7 +61,7 @@ public class OutboxPublisher {
         return transaction.execute(status -> {
             List<Row> batch = lockNextBatch();
             for (Row row : batch) {
-                send(row);
+                trace.resume(row.traceparent(), "publish " + row.topic(), () -> send(row));
                 jdbc.sql("UPDATE outbox SET sent_at = now() WHERE id = ?").param(row.id()).update();
             }
             return batch.size();
@@ -70,7 +74,7 @@ public class OutboxPublisher {
      */
     private List<Row> lockNextBatch() {
         return jdbc.sql("""
-                SELECT id, topic, aggregate_id, payload::text AS payload
+                SELECT id, topic, aggregate_id, payload::text AS payload, traceparent
                 FROM outbox o
                 WHERE sent_at IS NULL
                   AND NOT EXISTS (SELECT 1 FROM outbox older

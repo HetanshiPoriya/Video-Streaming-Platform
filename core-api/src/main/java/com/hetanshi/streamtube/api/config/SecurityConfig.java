@@ -59,7 +59,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/stream/**", "/thumbs/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/private/**").permitAll() // the address contains a signature
                         .requestMatchers(HttpMethod.GET, "/api/playlists/*").permitAll()
-                        .requestMatchers("/actuator/health").permitAll()
+                        .requestMatchers("/actuator/health", "/actuator/prometheus").permitAll() // on its own port
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers(HttpMethod.GET, "/", "/*.html", "/js/**", "/css/**").permitAll()
                         .requestMatchers("/ws").permitAll() // checked when the client connects over STOMP

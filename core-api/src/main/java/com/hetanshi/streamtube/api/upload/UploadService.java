@@ -15,6 +15,7 @@ import com.hetanshi.streamtube.api.video.VideoStatus;
 import com.hetanshi.streamtube.api.video.Visibility;
 import com.hetanshi.streamtube.common.events.Topics;
 import com.hetanshi.streamtube.common.events.VideoUploaded;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
@@ -41,14 +42,16 @@ public class UploadService {
     private final UploadStorage storage;
     private final Outbox outbox;
     private final UploadProperties props;
+    private final MeterRegistry meters;
 
     UploadService(VideoRepository videos, ChannelService channels, UploadStorage storage, Outbox outbox,
-                  UploadProperties props) {
+                  UploadProperties props, MeterRegistry meters) {
         this.videos = videos;
         this.channels = channels;
         this.storage = storage;
         this.outbox = outbox;
         this.props = props;
+        this.meters = meters;
     }
 
     public InitUploadResponse start(UUID userId, InitUploadRequest request) {
@@ -68,6 +71,7 @@ public class UploadService {
             video.describe(request.description(), request.category(),
                     request.visibility() == null ? Visibility.PRIVATE : request.visibility(), request.tags() == null ? Set.of() : request.tags());
             videos.save(video);
+            count("started");
             return new InitUploadResponse(videoId, uploadId, video.getPartSizeBytes(), video.getTotalParts());
         } catch (RuntimeException e) {
             storage.abort(key, uploadId); // do not leave an upload nobody knows about
@@ -114,11 +118,13 @@ public class UploadService {
         if (!VideoSignature.matches(storage.firstBytes(video, VideoSignature.BYTES_NEEDED))) {
             storage.delete(video);
             video.markAborted("Not a supported video file");
+            count("rejected");
             throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "NOT_A_VIDEO",
                     "This file is not a supported video");
         }
         video.markUploaded();
         outbox.add(Topics.VIDEO_UPLOADED, videoId, new VideoUploaded(videoId, video.getRawKey(), video.getSizeBytes()));
+        count("completed");
         return video.getStatus();
     }
 
@@ -139,6 +145,11 @@ public class UploadService {
     private void abort(Video video, String reason) {
         storage.abort(video.getRawKey(), video.getUploadId());
         video.markAborted(reason);
+        count("aborted");
+    }
+
+    private void count(String result) {
+        meters.counter("streamtube.uploads", "result", result).increment();
     }
 
     private static void requireEveryPart(Video video, List<UploadedPart> stored, List<CompletedPartRequest> sent) {
