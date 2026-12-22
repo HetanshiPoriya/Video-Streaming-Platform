@@ -9,3 +9,4 @@ tools/
 infra/nginx/cache/
 infra/nginx/logs/
 infra/nginx/temp/
+Interview_Guide.md
