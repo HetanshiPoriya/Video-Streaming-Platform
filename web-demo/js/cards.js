@@ -18,11 +18,14 @@ function element(tag, className, text = '') {
   return result;
 }
 
-/** @param watchedSec where the viewer stopped, for a line below the picture */
-export function videoCard(video, watchedSec = 0) {
+/**
+ * @param watchedSec where the viewer stopped, for a line below the picture
+ * @param playlistId opens the video as part of this playlist
+ */
+export function videoCard(video, { watchedSec = 0, playlistId = null } = {}) {
   const card = element('li', 'card');
   const link = element('a', '');
-  link.href = `watch.html?v=${video.id}`;
+  link.href = `watch.html?v=${video.id}${playlistId ? `&list=${playlistId}` : ''}`;
 
   const picture = element('span', 'picture');
   const image = element('img', '');

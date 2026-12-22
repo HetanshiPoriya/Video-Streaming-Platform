@@ -11,6 +11,7 @@ header {
   display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; justify-content: space-between; align-items: center;
   min-height: 4rem; padding: .75rem 1.25rem; border-bottom: 1px solid var(--line);
 }
+nav { flex-wrap: wrap; }
 header form { display: flex; flex: 1 1 14rem; max-width: 30rem; gap: .5rem; }
 header input { margin: 0; min-width: 0; }
 .brand { font-weight: 700; text-decoration: none; }
@@ -49,6 +50,22 @@ button.quiet[aria-pressed=true] { color: #fff; background: var(--accent); border
 button.link[aria-pressed=true] { font-weight: 600; }
 .bar { display: flex; flex-wrap: wrap; gap: .5rem 1rem; justify-content: space-between; align-items: center; margin: .75rem 0; }
 .bar select { width: auto; margin: 0; }
+.toast {
+  position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 1; max-width: 22rem; margin: 0; padding: .75rem 1rem;
+  overflow-wrap: anywhere; color: #fff; background: #222; border: 1px solid #555; border-radius: 8px;
+}
+.panel { margin: .75rem 0; padding: 1rem; border: 1px solid var(--line); border-radius: 8px; }
+.panel fieldset { margin: 0; padding: 0; border: 0; }
+.panel legend { font-weight: 600; margin-bottom: .5rem; padding: 0; }
+.panel label { display: flex; gap: .5rem; align-items: center; margin-bottom: .5rem; overflow-wrap: anywhere; }
+.panel [type=checkbox] { width: auto; margin: 0; }
+.panel p { margin: 0; }
+.bar > input { flex: 1 1 12rem; width: auto; margin: 0; }
+.lists { list-style: none; margin: 1rem 0; padding: 0; }
+.lists li { display: flex; flex-wrap: wrap; gap: .25rem 1rem; padding: .75rem 0; border-bottom: 1px solid var(--line); }
+.lists a { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.lists .new { font-weight: 600; }
+.card.current .title { color: light-dark(#a3231e, #ff8a80); }
 .cards {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 1.5rem 1rem;
   list-style: none; margin: 1rem 0; padding: 0;
@@ -82,4 +99,4 @@ progress { width: 100%; height: 1rem; accent-color: var(--accent); }
 details { margin-top: 1.5rem; }
 summary { cursor: pointer; margin-bottom: 1rem; }
 .hint, #numbers { color: var(--muted); }
-#message.error, #comments-message.error { color: light-dark(#b00020, #ff8a80); }
+#message.error, #comments-message.error, #save-message.error { color: light-dark(#b00020, #ff8a80); }

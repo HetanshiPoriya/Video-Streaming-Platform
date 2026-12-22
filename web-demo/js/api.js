@@ -63,7 +63,17 @@ function forget() {
   localStorage.removeItem(REFRESH_KEY);
 }
 
+/** The access token, renewed if it is about to expire. Null for guests. */
+export async function freshToken() {
+  if (!token) return null;
+  const expires = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp * 1000;
+  if (expires - Date.now() < 30_000) await refresh();
+  return token;
+}
+
+/** Several parts of a page may ask; only the first one contacts the server. */
 export async function restoreSession() {
+  if (token) return true;
   if (!localStorage.getItem(REFRESH_KEY)) return false;
   try {
     await refresh();
@@ -76,14 +86,17 @@ export async function restoreSession() {
 
 export async function login(credentials) {
   keep(await call('POST', '/api/auth/login', credentials));
+  dispatchEvent(new Event('signed-in'));
 }
 
 export async function register(details) {
   keep((await call('POST', '/api/auth/register', details)).tokens);
+  dispatchEvent(new Event('signed-in'));
 }
 
 export async function logout() {
   const refreshToken = localStorage.getItem(REFRESH_KEY);
   forget();
+  dispatchEvent(new Event('signed-out'));
   if (refreshToken) await call('POST', '/api/auth/logout', { refreshToken });
 }

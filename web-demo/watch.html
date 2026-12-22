@@ -23,15 +23,29 @@
         <span class="actions">
           <button id="like" type="button" class="quiet" aria-pressed="false">Like <span></span></button>
           <button id="dislike" type="button" class="quiet" aria-pressed="false">Dislike <span></span></button>
+          <button id="save" type="button" class="quiet" aria-expanded="false" hidden>Save</button>
         </span>
       </div>
       <div class="bar">
         <span><span id="channel"></span> <span id="subscribers" class="hint"></span></span>
         <button id="subscribe" type="button" hidden>Subscribe</button>
       </div>
+      <form id="save-panel" class="panel" hidden>
+        <fieldset id="save-lists"><legend>Save to playlist</legend></fieldset>
+        <div class="bar">
+          <input name="title" maxlength="150" required placeholder="New playlist" aria-label="New playlist">
+          <button>Create</button>
+        </div>
+        <p id="save-message" role="status"></p>
+      </form>
       <p id="description"></p>
     </section>
     <p id="message" role="status"></p>
+
+    <section id="playlist" hidden>
+      <h2><a id="playlist-title"></a> <span id="playlist-place" class="hint"></span></h2>
+      <ul class="cards"></ul>
+    </section>
 
     <section id="up-next" hidden>
       <h2>Up next</h2>

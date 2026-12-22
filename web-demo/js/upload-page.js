@@ -1,5 +1,5 @@
 import { api, login, logout, register, restoreSession } from './api.js';
-import { watchVideoStatus } from './live.js';
+import { listen } from './live.js';
 import { Uploader } from './uploader.js';
 
 const SAVED_KEY = 'streamtube.upload';
@@ -100,10 +100,10 @@ function showProcessing({ videoId, title, status, progress, failureReason }) {
 function watchProcessing(videoId) {
   stopWatching();
   let timer = null;
-  let closeSocket = () => {};
+  let stopListening = () => {};
   const stop = () => {
     clearInterval(timer);
-    closeSocket();
+    stopListening();
   };
   const update = status => {
     if (status.videoId !== videoId) return;
@@ -122,7 +122,7 @@ function watchProcessing(videoId) {
   };
   stopWatching = stop;
   timer = setInterval(poll, POLL_MS);
-  closeSocket = watchVideoStatus(update);
+  stopListening = listen('video-status', update);
   poll();
 }
 

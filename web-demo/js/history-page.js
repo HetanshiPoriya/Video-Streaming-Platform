@@ -11,7 +11,7 @@ function say(text, isError = false) {
 const showEmpty = () => say($('history').children.length ? '' : 'Videos you watch appear here.');
 
 function historyCard({ video, positionSec, watchedAt }) {
-  const card = videoCard(video, positionSec);
+  const card = videoCard(video, { watchedSec: positionSec });
   const watched = document.createElement('span');
   watched.className = 'hint';
   watched.textContent = `Watched ${age(watchedAt)}`;

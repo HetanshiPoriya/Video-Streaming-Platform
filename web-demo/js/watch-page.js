@@ -2,6 +2,7 @@ import { accessToken, api, restoreSession } from './api.js';
 import { videoCard } from './cards.js';
 import { showComments } from './comments.js';
 import { showEngagement } from './engagement.js';
+import { openPlaylist, showSaveButton } from './playlist-panel.js';
 import { formatTime } from './time.js';
 
 const VIEW_AFTER_SEC = 30;
@@ -9,7 +10,9 @@ const SAVE_EVERY_MS = 15_000;
 const HLS = 'application/vnd.apple.mpegurl';
 const $ = id => document.getElementById(id);
 const player = $('player');
-const videoId = new URLSearchParams(location.search).get('v');
+const address = new URLSearchParams(location.search);
+const videoId = address.get('v');
+const playlistId = address.get('list');
 
 let lastSaved = null;
 
@@ -67,6 +70,8 @@ function play(video) {
 
   if (video.thumbnailUrl) player.poster = video.thumbnailUrl;
   player.src = video.playbackUrl;
+  // Only when a playlist continues. The browser may refuse, and then the viewer presses play.
+  if (address.has('autoplay')) player.play().catch(() => {});
 }
 
 async function showUpNext() {
@@ -89,11 +94,12 @@ async function open() {
   if (video.status === 'READY') {
     showComments(video);
     showUpNext().catch(() => { /* the video matters more than suggestions */ });
+    if (accessToken() && video.visibility !== 'PRIVATE') showSaveButton(videoId);
+    if (playlistId) openPlaylist(playlistId, videoId, player).catch(() => { /* deleted or private by now */ });
   }
   if (video.playbackUrl) {
     play(video);
-  } else if (video.status === 'READY') {
-    say('Private videos cannot be played yet. Choose "Unlisted" on My videos to watch it with the link.');
+    if (video.visibility === 'PRIVATE') say('This video is private. Only you can watch it.');
   } else {
     say('This video is not ready yet.');
   }

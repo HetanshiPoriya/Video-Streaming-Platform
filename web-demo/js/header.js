@@ -1,8 +1,10 @@
 // The header of every page: search with suggestions, and the menu.
-import { api } from './api.js';
+import { api, restoreSession } from './api.js';
+import { listen } from './live.js';
 
 const SUGGEST_AFTER_MS = 200;
-const PAGES = [['index.html', 'Home'], ['history.html', 'History'], ['studio.html', 'My videos'], ['upload.html', 'Upload']];
+const PAGES = [['index.html', 'Home'], ['history.html', 'History'], ['playlists.html', 'Playlists'],
+  ['studio.html', 'My videos'], ['upload.html', 'Upload'], ['notifications.html', 'Notifications']];
 
 const header = document.querySelector('header');
 header.innerHTML = `
@@ -13,7 +15,8 @@ header.innerHTML = `
     <datalist id="suggestions"></datalist>
     <button>Search</button>
   </form>
-  <nav></nav>`;
+  <nav></nav>
+  <p class="toast" role="status" hidden></p>`;
 
 const here = location.pathname.split('/').pop() || 'index.html';
 for (const [href, label] of PAGES) {
@@ -40,3 +43,47 @@ input.addEventListener('input', () => {
     } catch { /* searching works without suggestions */ }
   }, SUGGEST_AFTER_MS);
 });
+
+// Notifications: a number in the menu, and a short message when a new one arrives.
+const TOAST_MS = 8000;
+const toast = header.querySelector('.toast');
+const menuItem = header.querySelector('[href="notifications.html"]');
+let stopListening = null;
+let toastTimer = null;
+let unread = 0;
+
+function showUnread(count) {
+  unread = count;
+  menuItem.textContent = count ? `Notifications (${count > 99 ? '99+' : count})` : 'Notifications';
+}
+
+function onNotification(notification) {
+  dispatchEvent(new CustomEvent('notification', { detail: notification }));
+  if (here === 'notifications.html') return; // that page shows it and marks it as read
+  showUnread(unread + 1);
+  const link = document.createElement('a');
+  link.href = `watch.html?v=${notification.videoId}`;
+  link.textContent = notification.videoTitle;
+  toast.replaceChildren(`${notification.channelName}: `, link);
+  toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toast.hidden = true; }, TOAST_MS);
+}
+
+function start() {
+  menuItem.hidden = false;
+  stopListening ??= listen('notifications', onNotification);
+  if (here !== 'notifications.html') {
+    api('GET', '/api/notifications/unread').then(({ unread: count }) => showUnread(count)).catch(() => {});
+  }
+}
+
+menuItem.hidden = true;
+addEventListener('signed-in', start);
+addEventListener('signed-out', () => {
+  stopListening?.();
+  stopListening = null;
+  menuItem.hidden = true;
+  toast.hidden = true;
+});
+restoreSession().then(signedIn => signedIn && start()).catch(() => { /* the page itself reports problems */ });
