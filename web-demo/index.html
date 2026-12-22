@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Home · StreamTube</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header></header>
+
+  <main class="wide">
+    <section id="feed" hidden>
+      <h1>From your subscriptions</h1>
+      <ul id="feed-videos" class="cards"></ul>
+      <p id="feed-empty" class="hint" hidden>Subscribe to channels to see their new videos here.</p>
+      <button id="feed-more" type="button" class="quiet" hidden>Show more</button>
+    </section>
+    <section>
+      <div class="bar">
+        <h1>Trending</h1>
+        <select id="category" aria-label="Category">
+          <option value="">All categories</option>
+          <option value="EDUCATION">Education</option>
+          <option value="ENTERTAINMENT">Entertainment</option>
+          <option value="GAMING">Gaming</option>
+          <option value="MUSIC">Music</option>
+          <option value="NEWS">News</option>
+          <option value="SPORTS">Sports</option>
+          <option value="TECHNOLOGY">Technology</option>
+          <option value="OTHER">Other</option>
+        </select>
+      </div>
+      <ul id="trending" class="cards"></ul>
+    </section>
+    <p id="message" role="status"></p>
+  </main>
+  <script type="module" src="js/header.js"></script>
+  <script type="module" src="js/home-page.js"></script>
+</body>
+</html>

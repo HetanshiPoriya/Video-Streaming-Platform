@@ -7,13 +7,7 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <header>
-    <strong>StreamTube</strong>
-    <nav>
-      <a href="studio.html">My videos</a>
-      <button id="logout" class="link" hidden>Log out</button>
-    </nav>
-  </header>
+  <header></header>
 
   <main>
     <section id="account" hidden>
@@ -45,6 +39,20 @@
         <div id="details">
           <label>Title <input name="title" maxlength="200" placeholder="Uses the file name if empty"></label>
           <label>Description <textarea name="description" maxlength="5000" rows="3"></textarea></label>
+          <label>Category
+            <select name="category">
+              <option value="">None</option>
+              <option value="EDUCATION">Education</option>
+              <option value="ENTERTAINMENT">Entertainment</option>
+              <option value="GAMING">Gaming</option>
+              <option value="MUSIC">Music</option>
+              <option value="NEWS">News</option>
+              <option value="SPORTS">Sports</option>
+              <option value="TECHNOLOGY">Technology</option>
+              <option value="OTHER">Other</option>
+            </select>
+          </label>
+          <label>Tags <input name="tags" maxlength="500" placeholder="java, tutorial"></label>
           <label>Visibility
             <select name="visibility">
               <option value="PRIVATE">Private</option>
@@ -73,7 +81,9 @@
     </section>
 
     <p id="message" role="status"></p>
+    <button id="logout" type="button" class="link" hidden>Log out</button>
   </main>
+  <script type="module" src="js/header.js"></script>
   <script type="module" src="js/upload-page.js"></script>
 </body>
 </html>

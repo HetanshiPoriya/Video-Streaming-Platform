@@ -7,13 +7,7 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <header>
-    <strong>StreamTube</strong>
-    <nav>
-      <a href="studio.html">My videos</a>
-      <a href="upload.html">Upload</a>
-    </nav>
-  </header>
+  <header></header>
 
   <main class="wide">
     <section id="watch" hidden>
@@ -38,6 +32,11 @@
       <p id="description"></p>
     </section>
     <p id="message" role="status"></p>
+
+    <section id="up-next" hidden>
+      <h2>Up next</h2>
+      <ul class="cards"></ul>
+    </section>
 
     <section id="comments" hidden>
       <div class="bar">
@@ -80,6 +79,7 @@
       <button type="button" class="link cancel">Cancel</button>
     </form>
   </template>
+  <script type="module" src="js/header.js"></script>
   <script type="module" src="js/watch-page.js"></script>
 </body>
 </html>

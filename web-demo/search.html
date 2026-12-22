@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Search · StreamTube</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header></header>
+
+  <main class="wide">
+    <h1 id="heading">Search</h1>
+    <form id="filters" class="bar">
+        <select name="sort" aria-label="Sort">
+          <option value="relevance">Best match</option>
+          <option value="newest">Newest</option>
+          <option value="views">Most viewed</option>
+        </select>
+        <select name="uploaded" aria-label="Upload date">
+          <option value="any">Any date</option>
+          <option value="day">Last 24 hours</option>
+          <option value="week">Last week</option>
+          <option value="month">Last month</option>
+          <option value="year">Last year</option>
+        </select>
+        <select name="duration" aria-label="Length">
+          <option value="any">Any length</option>
+          <option value="short">Under 4 minutes</option>
+          <option value="medium">4 to 20 minutes</option>
+          <option value="long">Over 20 minutes</option>
+        </select>
+        <select name="category" aria-label="Category">
+          <option value="">All categories</option>
+          <option value="EDUCATION">Education</option>
+          <option value="ENTERTAINMENT">Entertainment</option>
+          <option value="GAMING">Gaming</option>
+          <option value="MUSIC">Music</option>
+          <option value="NEWS">News</option>
+          <option value="SPORTS">Sports</option>
+          <option value="TECHNOLOGY">Technology</option>
+          <option value="OTHER">Other</option>
+        </select>
+    </form>
+    <p id="similar" class="hint" hidden>Nothing matches exactly. These videos are spelled similarly.</p>
+    <ul id="results" class="cards"></ul>
+    <button id="more" type="button" class="quiet" hidden>Show more</button>
+    <p id="message" role="status"></p>
+  </main>
+  <script type="module" src="js/header.js"></script>
+  <script type="module" src="js/search-page.js"></script>
+</body>
+</html>

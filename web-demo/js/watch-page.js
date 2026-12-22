@@ -1,4 +1,5 @@
 import { accessToken, api, restoreSession } from './api.js';
+import { videoCard } from './cards.js';
 import { showComments } from './comments.js';
 import { showEngagement } from './engagement.js';
 import { formatTime } from './time.js';
@@ -68,6 +69,12 @@ function play(video) {
   player.src = video.playbackUrl;
 }
 
+async function showUpNext() {
+  const { videos } = await api('GET', `/api/videos/${videoId}/up-next`);
+  $('up-next').querySelector('ul').replaceChildren(...videos.map(video => videoCard(video)));
+  $('up-next').hidden = videos.length === 0;
+}
+
 async function open() {
   if (!videoId) throw new Error('No video was chosen.');
   await restoreSession().catch(() => { /* watching works without signing in */ });
@@ -79,7 +86,10 @@ async function open() {
   $('watch').hidden = false;
   player.hidden = !video.playbackUrl;
   $('player-info').hidden = !video.playbackUrl;
-  if (video.status === 'READY') showComments(video);
+  if (video.status === 'READY') {
+    showComments(video);
+    showUpNext().catch(() => { /* the video matters more than suggestions */ });
+  }
   if (video.playbackUrl) {
     play(video);
   } else if (video.status === 'READY') {

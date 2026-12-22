@@ -71,6 +71,8 @@ async function begin(file, form) {
     contentType: file.type || 'video/x-matroska', // some systems do not know .mkv
     title: text('title'),
     description: text('description'),
+    category: text('category'),
+    tags: (text('tags') ?? '').split(',').map(tag => tag.trim()).filter(Boolean),
     visibility: form.get('visibility'),
   });
   const { videoId, partSize, totalParts } = created;
