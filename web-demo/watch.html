@@ -24,11 +24,62 @@
           <button id="start-over" type="button" class="link">Start over</button></span>
       </p>
       <h1 id="title"></h1>
-      <p id="channel"></p>
+      <div class="bar">
+        <span id="views" class="hint"></span>
+        <span class="actions">
+          <button id="like" type="button" class="quiet" aria-pressed="false">Like <span></span></button>
+          <button id="dislike" type="button" class="quiet" aria-pressed="false">Dislike <span></span></button>
+        </span>
+      </div>
+      <div class="bar">
+        <span><span id="channel"></span> <span id="subscribers" class="hint"></span></span>
+        <button id="subscribe" type="button" hidden>Subscribe</button>
+      </div>
       <p id="description"></p>
     </section>
     <p id="message" role="status"></p>
+
+    <section id="comments" hidden>
+      <div class="bar">
+        <h2 id="comment-count"></h2>
+        <select id="sort" aria-label="Sort comments">
+          <option value="new">Newest first</option>
+          <option value="top">Most liked first</option>
+        </select>
+      </div>
+      <form id="new-comment" hidden>
+        <textarea rows="2" maxlength="2000" required aria-label="Your comment" placeholder="Write a comment"></textarea>
+        <button>Comment</button>
+      </form>
+      <p id="comments-login" class="hint" hidden><a href="upload.html">Log in</a> to take part.</p>
+      <p id="comments-message" role="status"></p>
+      <ul id="comment-list" class="comments"></ul>
+      <button id="more-comments" type="button" class="quiet" hidden>Show more</button>
+    </section>
   </main>
+
+  <template id="comment">
+    <li>
+      <p class="meta"><strong class="author"></strong> <span class="hint when"></span></p>
+      <p class="body"></p>
+      <p class="actions">
+        <button type="button" class="link like" aria-pressed="false"></button>
+        <button type="button" class="link reply">Reply</button>
+        <button type="button" class="link edit">Edit</button>
+        <button type="button" class="link delete">Delete</button>
+      </p>
+      <div class="editor"></div>
+      <button type="button" class="link show-replies" hidden></button>
+      <ul class="comments replies" hidden></ul>
+    </li>
+  </template>
+  <template id="comment-form">
+    <form>
+      <textarea rows="2" maxlength="2000" required></textarea>
+      <button>Save</button>
+      <button type="button" class="link cancel">Cancel</button>
+    </form>
+  </template>
   <script type="module" src="js/watch-page.js"></script>
 </body>
 </html>

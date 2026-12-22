@@ -1,6 +1,9 @@
 import { accessToken, api, restoreSession } from './api.js';
+import { showComments } from './comments.js';
+import { showEngagement } from './engagement.js';
 import { formatTime } from './time.js';
 
+const VIEW_AFTER_SEC = 30;
 const SAVE_EVERY_MS = 15_000;
 const HLS = 'application/vnd.apple.mpegurl';
 const $ = id => document.getElementById(id);
@@ -20,6 +23,15 @@ function savePosition() {
   lastSaved = position;
   api('PUT', `/api/videos/${videoId}/progress`, { positionSec: position })
     .catch(() => { lastSaved = null; }); // the next save tries again
+}
+
+/** A view counts after 30 seconds of watching, or half of a shorter video. Skipped parts do not count. */
+function reportView() {
+  let watched = 0;
+  for (let i = 0; i < player.played.length; i++) watched += player.played.end(i) - player.played.start(i);
+  if (watched < Math.min(VIEW_AFTER_SEC, player.duration / 2)) return;
+  player.removeEventListener('timeupdate', reportView);
+  api('POST', `/api/videos/${videoId}/views`).catch(() => { /* one missing view is no reason to disturb */ });
 }
 
 function play(video) {
@@ -46,6 +58,7 @@ function play(video) {
 
   setInterval(() => { if (!player.paused) savePosition(); }, SAVE_EVERY_MS);
   player.addEventListener('pause', savePosition);
+  player.addEventListener('timeupdate', reportView);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden' && !player.paused) savePosition();
   });
@@ -61,11 +74,12 @@ async function open() {
   const video = await api('GET', `/api/videos/${encodeURIComponent(videoId)}`);
   document.title = `${video.title} · StreamTube`;
   $('title').textContent = video.title;
-  $('channel').textContent = `${video.channel.name} (${video.channel.handle})`;
+  showEngagement(video);
   $('description').textContent = video.description ?? '';
   $('watch').hidden = false;
   player.hidden = !video.playbackUrl;
   $('player-info').hidden = !video.playbackUrl;
+  if (video.status === 'READY') showComments(video);
   if (video.playbackUrl) {
     play(video);
   } else if (video.status === 'READY') {
