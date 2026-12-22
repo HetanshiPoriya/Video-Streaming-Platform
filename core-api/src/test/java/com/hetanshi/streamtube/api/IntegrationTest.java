@@ -26,6 +26,7 @@ import tools.jackson.databind.json.JsonMapper;
         "streamtube.events.enabled=true",
         "streamtube.events.poll-interval=1h", // tests publish by hand
         "streamtube.views.flush-interval=1h",
+        "streamtube.trending.refresh-interval=1h",
         "streamtube.upload.part-size=5MB"
 })
 @EmbeddedKafka(partitions = 6, topics = {Topics.VIDEO_UPLOADED, Topics.VIDEO_PROGRESS, Topics.VIDEO_READY,
