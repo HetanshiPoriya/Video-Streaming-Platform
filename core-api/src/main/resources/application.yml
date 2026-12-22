@@ -41,6 +41,8 @@ spring:
 
 server:
   port: ${SERVER_PORT:8080}
+  # Behind Nginx, the visitor's address arrives in X-Forwarded-For. Only local proxies are believed.
+  forward-headers-strategy: native
 
 management:
   endpoints:
@@ -61,6 +63,8 @@ streamtube:
   events:
     enabled: ${EVENTS_ENABLED:true}
     poll-interval: 500ms
+  views:
+    flush-interval: 60s
   storage:
     endpoint: ${S3_ENDPOINT:http://localhost:9000}
     # Presigned URLs are signed for one host, so this must be the address the browser uses.

@@ -17,17 +17,19 @@ public final class VideoDtos {
     }
 
     /**
+     * @param mine        whether the viewer owns the video
      * @param playbackUrl null while the video cannot be played
      * @param resumeAt    seconds where this viewer stopped, or null to start from the beginning
      */
     public record VideoResponse(
             UUID id, String title, String description, Category category, Set<String> tags,
-            Visibility visibility, VideoStatus status, ChannelSummary channel,
+            Visibility visibility, VideoStatus status, ChannelSummary channel, boolean mine,
             BigDecimal durationSec, List<String> renditions, String playbackUrl, String thumbnailUrl,
-            Instant createdAt, Instant publishedAt, Integer resumeAt) {
+            Instant createdAt, Instant publishedAt, Integer resumeAt,
+            long viewCount, long likeCount, long dislikeCount, long commentCount, String myReaction) {
     }
 
-    public record ChannelSummary(String handle, String name) {
+    public record ChannelSummary(String handle, String name, long subscriberCount, boolean subscribed) {
     }
 
     /** Fields that are missing stay as they are. */
