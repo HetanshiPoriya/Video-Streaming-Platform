@@ -31,6 +31,8 @@ public class StreamController {
 
     /** The files never change, but a video can become private. Copies in caches then expire within the hour. */
     private static final CacheControl CACHE = CacheControl.maxAge(Duration.ofHours(1)).cachePublic();
+    /** Only the viewer's own browser may keep these. */
+    private static final CacheControl PRIVATE_CACHE = CacheControl.maxAge(Duration.ofHours(1)).cachePrivate();
     private static final Pattern SINGLE_RANGE = Pattern.compile("bytes=(\\d+-\\d*|-\\d+)");
 
     private final VideoService videos;
@@ -46,7 +48,8 @@ public class StreamController {
     @GetMapping("/stream/{id}/master.m3u8")
     public ResponseEntity<InputStreamResource> master(
             @PathVariable UUID id, @RequestHeader(name = HttpHeaders.RANGE, required = false) String range) {
-        return file(id, buckets.processedBucket(), "videos/" + id + "/master.m3u8", range);
+        videos.requireStreamable(id);
+        return file(buckets.processedBucket(), "videos/" + id + "/master.m3u8", range, CACHE);
     }
 
     /** The patterns allow only file names the worker creates, so nothing else in the bucket can be read. */
@@ -54,16 +57,40 @@ public class StreamController {
     public ResponseEntity<InputStreamResource> segment(
             @PathVariable UUID id, @PathVariable String quality, @PathVariable String file,
             @RequestHeader(name = HttpHeaders.RANGE, required = false) String range) {
-        return file(id, buckets.processedBucket(), "videos/" + id + "/" + quality + "/" + file, range);
+        videos.requireStreamable(id);
+        return file(buckets.processedBucket(), "videos/" + id + "/" + quality + "/" + file, range, CACHE);
     }
 
     @GetMapping("/thumbs/{id}.jpg")
     public ResponseEntity<InputStreamResource> thumbnail(@PathVariable UUID id) {
-        return file(id, buckets.thumbnailBucket(), "thumbs/" + id + ".jpg", null);
+        videos.requireStreamable(id);
+        return file(buckets.thumbnailBucket(), "thumbs/" + id + ".jpg", null, CACHE);
     }
 
-    private ResponseEntity<InputStreamResource> file(UUID videoId, String bucket, String key, String range) {
-        videos.requireStreamable(videoId);
+    @GetMapping("/private/{id}/{token}/master.m3u8")
+    public ResponseEntity<InputStreamResource> privateMaster(
+            @PathVariable UUID id, @PathVariable String token,
+            @RequestHeader(name = HttpHeaders.RANGE, required = false) String range) {
+        videos.requirePrivateLink(id, token);
+        return file(buckets.processedBucket(), "videos/" + id + "/master.m3u8", range, PRIVATE_CACHE);
+    }
+
+    @GetMapping("/private/{id}/{token}/{quality:v[0-9]}/{file:index\\.m3u8|seg_[0-9]{3,6}\\.ts}")
+    public ResponseEntity<InputStreamResource> privateSegment(
+            @PathVariable UUID id, @PathVariable String token, @PathVariable String quality, @PathVariable String file,
+            @RequestHeader(name = HttpHeaders.RANGE, required = false) String range) {
+        videos.requirePrivateLink(id, token);
+        return file(buckets.processedBucket(), "videos/" + id + "/" + quality + "/" + file, range, PRIVATE_CACHE);
+    }
+
+    @GetMapping("/private/{id}/{token}/thumb.jpg")
+    public ResponseEntity<InputStreamResource> privateThumbnail(@PathVariable UUID id, @PathVariable String token) {
+        videos.requirePrivateLink(id, token);
+        return file(buckets.thumbnailBucket(), "thumbs/" + id + ".jpg", null, PRIVATE_CACHE);
+    }
+
+    /** The caller has already checked that the viewer may see the file. */
+    private ResponseEntity<InputStreamResource> file(String bucket, String key, String range, CacheControl cache) {
         // A server may ignore a range it does not support and send the whole file.
         String part = range != null && SINGLE_RANGE.matcher(range).matches() ? range : null;
         ResponseInputStream<GetObjectResponse> content = open(bucket, key, part);
@@ -71,7 +98,7 @@ public class StreamController {
         var response = ResponseEntity.status(object.contentRange() == null ? HttpStatus.OK : HttpStatus.PARTIAL_CONTENT)
                 .contentType(MediaType.parseMediaType(object.contentType()))
                 .contentLength(object.contentLength())
-                .cacheControl(CACHE)
+                .cacheControl(cache)
                 .header(HttpHeaders.ACCEPT_RANGES, "bytes");
         if (object.contentRange() != null) {
             response.header(HttpHeaders.CONTENT_RANGE, object.contentRange());

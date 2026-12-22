@@ -31,14 +31,16 @@ public class VideoService {
     private final ChannelService channels;
     private final WatchPositions positions;
     private final VideoStats stats;
+    private final PrivateLinks privateLinks;
     private final Outbox outbox;
 
     public VideoService(VideoRepository videos, ChannelService channels, WatchPositions positions,
-                        VideoStats stats, Outbox outbox) {
+                        VideoStats stats, PrivateLinks privateLinks, Outbox outbox) {
         this.videos = videos;
         this.channels = channels;
         this.positions = positions;
         this.stats = stats;
+        this.privateLinks = privateLinks;
         this.outbox = outbox;
     }
 
@@ -85,13 +87,21 @@ public class VideoService {
         List<Video> page = found.subList(0, Math.min(found.size(), PAGE_SIZE));
         String next = found.size() > PAGE_SIZE
                 ? new PageCursor(0, page.getLast().getCreatedAt(), page.getLast().getId()).toString() : null;
-        return new StudioPage(page.stream().map(VideoService::studioVideo).toList(), next);
+        return new StudioPage(page.stream().map(this::studioVideo).toList(), next);
     }
 
-    /** Fails unless anyone with the link may watch the video. Private playback needs signed links, which come later. */
+    /** Fails unless anyone with the link may watch the video. */
     @Transactional(readOnly = true)
     public void requireStreamable(UUID videoId) {
         videos.findById(videoId).filter(Video::isStreamable).orElseThrow(VideoService::notFound);
+    }
+
+    /** Fails unless the video is processed and the token was signed for it. This is how owners watch private videos. */
+    @Transactional(readOnly = true)
+    public void requirePrivateLink(UUID videoId, String token) {
+        privateLinks.check(videoId, token);
+        videos.findById(videoId).filter(video -> video.getStatus() == VideoStatus.READY)
+                .orElseThrow(VideoService::notFound);
     }
 
     /** Fails unless the viewer may see the video and it has been processed. */
@@ -138,19 +148,32 @@ public class VideoService {
                 Set.copyOf(video.getTags()), video.getVisibility(), video.getStatus(),
                 new ChannelSummary(channel.handle(), channel.name(), channel.subscriberCount(), counts.subscribed()),
                 channels.ownerOf(channel.id()).equals(viewerId), video.getDurationSec(), video.getRenditions(),
-                video.isStreamable() ? "/stream/" + video.getId() + "/master.m3u8" : null, thumbnailUrl(video),
+                playbackUrl(video), thumbnailUrl(video),
                 video.getCreatedAt(), video.getPublishedAt(), resumeAt,
                 counts.views(), counts.likes(), counts.dislikes(), counts.comments(), counts.reaction());
     }
 
-    private static StudioVideo studioVideo(Video video) {
+    private StudioVideo studioVideo(Video video) {
         return new StudioVideo(video.getId(), video.getTitle(), video.getVisibility(), video.getStatus(),
                 video.getProcessingProgress(), video.getFailureReason(), video.getDurationSec(), thumbnailUrl(video),
                 video.getCreatedAt());
     }
 
-    private static String thumbnailUrl(Video video) {
-        return video.isStreamable() ? "/thumbs/" + video.getId() + ".jpg" : null;
+    /** Private videos reach this point only for their owner, who gets a signed link. */
+    private String playbackUrl(Video video) {
+        if (video.getStatus() != VideoStatus.READY) {
+            return null;
+        }
+        String folder = video.isStreamable() ? "/stream/" + video.getId() : privateLinks.folder(video.getId());
+        return folder + "/master.m3u8";
+    }
+
+    private String thumbnailUrl(Video video) {
+        if (video.getStatus() != VideoStatus.READY) {
+            return null;
+        }
+        return video.isStreamable() ? "/thumbs/" + video.getId() + ".jpg"
+                : privateLinks.folder(video.getId()) + "/thumb.jpg";
     }
 
     private static ApiException notFound() {

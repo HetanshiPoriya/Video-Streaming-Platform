@@ -1,13 +1,8 @@
 package com.hetanshi.streamtube.api.engagement;
 
-import com.hetanshi.streamtube.api.config.AuthProperties;
+import com.hetanshi.streamtube.api.common.Signer;
 import com.hetanshi.streamtube.api.video.VideoService;
-import java.nio.charset.StandardCharsets;
-import java.security.GeneralSecurityException;
-import java.util.HexFormat;
 import java.util.UUID;
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -19,19 +14,21 @@ public class ViewService {
 
     private final JdbcClient jdbc;
     private final VideoService videos;
-    private final SecretKeySpec guestKey;
+    private final Signer signer;
 
-    public ViewService(JdbcClient jdbc, VideoService videos, AuthProperties auth) {
+    public ViewService(JdbcClient jdbc, VideoService videos, Signer signer) {
         this.jdbc = jdbc;
         this.videos = videos;
-        this.guestKey = new SecretKeySpec(auth.jwtSecret().getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+        this.signer = signer;
     }
 
     /** @param viewerId null for a guest, who is recognised by address and browser instead */
     @Transactional
     public void count(UUID viewerId, String address, String userAgent, UUID videoId) {
         videos.requireWatchable(viewerId, videoId);
-        String viewer = viewerId != null ? "user:" + viewerId : "guest:" + hash(address + '\n' + userAgent);
+        // Addresses are personal data, so only a signature that cannot be reversed is stored.
+        String viewer = viewerId != null ? "user:" + viewerId
+                : "guest:" + signer.sign("guest", address + '\n' + userAgent);
         // One statement decides, so parallel requests of the same viewer cannot both be counted.
         int counted = jdbc.sql("""
                 INSERT INTO video_viewers AS v (video_id, viewer_key) VALUES (?, ?)
@@ -64,16 +61,5 @@ public class ViewService {
                 SELECT video_id, date_trunc('hour', now()), views FROM counts
                 ON CONFLICT (video_id, hour) DO UPDATE SET views = hourly_views.views + EXCLUDED.views
                 """).update();
-    }
-
-    /** Addresses are personal data, so only a hash that cannot be reversed without the key is stored. */
-    private String hash(String value) {
-        try {
-            Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(guestKey);
-            return HexFormat.of().formatHex(mac.doFinal(value.getBytes(StandardCharsets.UTF_8)));
-        } catch (GeneralSecurityException e) {
-            throw new IllegalStateException(e);
-        }
     }
 }
