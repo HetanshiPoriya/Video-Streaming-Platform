@@ -59,16 +59,18 @@ public class Ffmpeg {
         return parser.parse(output.toString());
     }
 
-    /** @param onProgress receives values from 0 to 1 */
+    /** @param onProgress receives values from 0 to 1 that never go down, although FFmpeg's own times sometimes do */
     public void convertToHls(Path input, ProbeResult probe, List<Rendition> renditions, Path outputDirectory,
                              DoubleConsumer onProgress) throws IOException {
         for (int i = 0; i < renditions.size(); i++) {
             Files.createDirectories(outputDirectory.resolve("v" + i));
         }
+        double[] furthest = {0};
         runner.run(with(props.ffmpeg(), FfmpegCommands.hls(input, probe, renditions)), outputDirectory,
                 log(input, "convert"), props.transcodeTimeout(), line -> {
                     double seconds = secondsDone(line);
-                    if (seconds >= 0) {
+                    if (seconds >= furthest[0]) {
+                        furthest[0] = seconds;
                         onProgress.accept(Math.min(1, seconds / probe.durationSec()));
                     }
                 });
