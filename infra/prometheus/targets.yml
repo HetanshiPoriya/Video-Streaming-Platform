@@ -1,0 +1,2 @@
+# The API, then the workers. Start each worker with its own METRICS_PORT.
+- targets: ["localhost:8081", "localhost:8082", "localhost:8083", "localhost:8084"]

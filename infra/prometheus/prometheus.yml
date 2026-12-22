@@ -1,0 +1,13 @@
+# Collects the metrics. Start it from the repository root:
+#   prometheus --config.file=infra/prometheus/prometheus.yml --storage.tsdb.path=<any empty folder>
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files: [alerts.yml]
+
+scrape_configs:
+  - job_name: streamtube
+    metrics_path: /actuator/prometheus
+    file_sd_configs:
+      - files: [targets.yml]

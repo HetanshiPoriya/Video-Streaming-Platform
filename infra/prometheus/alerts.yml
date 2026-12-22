@@ -1,0 +1,21 @@
+groups:
+  - name: streamtube
+    rules:
+      - alert: ApiErrors
+        expr: >
+          sum(rate(http_server_requests_seconds_count{application="core-api",status=~"5.."}[5m]))
+          / sum(rate(http_server_requests_seconds_count{application="core-api"}[5m])) > 0.01
+        for: 5m
+        annotations: { summary: "More than 1% of the requests fail" }
+      - alert: VideosNotProcessed
+        expr: max(streamtube_videos_waiting) > 0 and max(streamtube_videos_processing) == 0
+        for: 15m
+        annotations: { summary: "Videos are waiting but no worker is processing any" }
+      - alert: EventsStuck
+        expr: max(streamtube_outbox_waiting) > 0
+        for: 10m
+        annotations: { summary: "Events have been waiting for Kafka for 10 minutes" }
+      - alert: ViewsNotFlushed
+        expr: min_over_time(max(streamtube_views_waiting)[10m:1m]) > 0
+        for: 10m
+        annotations: { summary: "Views are not being added to the videos" }

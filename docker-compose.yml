@@ -41,6 +41,31 @@ services:
     ports: ["9000:9000"]
     volumes: ["storagedata:/data"]
 
+  # Monitoring. The API and the workers run outside of the containers.
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    ports: ["127.0.0.1:9090:9090"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - ./infra/prometheus:/etc/prometheus:ro
+      - ./infra/prometheus/targets-docker.yml:/etc/prometheus/targets.yml:ro
+      - metricsdata:/prometheus
+
+  grafana:
+    image: grafana/grafana
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      # Only reachable from this computer, so nobody has to log in to look at the dashboard.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+  zipkin:
+    image: openzipkin/zipkin
+    ports: ["127.0.0.1:9411:9411"]
+
 volumes:
+  metricsdata: {}
   pgdata: {}
   storagedata: {}
