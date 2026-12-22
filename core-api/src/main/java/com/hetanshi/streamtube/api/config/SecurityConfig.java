@@ -57,6 +57,8 @@ public class SecurityConfig {
                                 .permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/videos/*/views").permitAll()
                         .requestMatchers(HttpMethod.GET, "/stream/**", "/thumbs/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/private/**").permitAll() // the address contains a signature
+                        .requestMatchers(HttpMethod.GET, "/api/playlists/*").permitAll()
                         .requestMatchers("/actuator/health").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers(HttpMethod.GET, "/", "/*.html", "/js/**", "/css/**").permitAll()

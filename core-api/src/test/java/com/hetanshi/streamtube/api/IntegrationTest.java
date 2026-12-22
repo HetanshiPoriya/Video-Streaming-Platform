@@ -5,19 +5,33 @@ import com.hetanshi.streamtube.common.testing.TestStorage;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.reflect.Type;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.kafka.test.context.EmbeddedKafka;
+import org.springframework.messaging.converter.SimpleMessageConverter;
+import org.springframework.messaging.simp.stomp.StompFrameHandler;
+import org.springframework.messaging.simp.stomp.StompHeaders;
+import org.springframework.messaging.simp.stomp.StompSession;
+import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.web.socket.WebSocketHttpHeaders;
+import org.springframework.web.socket.client.standard.StandardWebSocketClient;
+import org.springframework.web.socket.messaging.WebSocketStompClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -27,6 +41,7 @@ import tools.jackson.databind.json.JsonMapper;
         "streamtube.events.poll-interval=1h", // tests publish by hand
         "streamtube.views.flush-interval=1h",
         "streamtube.trending.refresh-interval=1h",
+        "streamtube.notifications.poll-interval=1h",
         "streamtube.upload.part-size=5MB"
 })
 @EmbeddedKafka(partitions = 6, topics = {Topics.VIDEO_UPLOADED, Topics.VIDEO_PROGRESS, Topics.VIDEO_READY,
@@ -45,6 +60,9 @@ abstract class IntegrationTest {
 
     @Autowired
     protected JdbcClient jdbc;
+
+    @Value("${local.server.port}")
+    private int port;
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -112,5 +130,36 @@ abstract class IntegrationTest {
 
     protected JsonNode read(ResultActions result) throws Exception {
         return json.readTree(result.andReturn().getResponse().getContentAsString());
+    }
+
+    protected record Collector(BlockingQueue<String> messages) implements StompFrameHandler {
+        @Override
+        public Type getPayloadType(StompHeaders headers) {
+            return byte[].class;
+        }
+
+        @Override
+        public void handleFrame(StompHeaders headers, Object payload) {
+            messages.add(new String((byte[]) payload, StandardCharsets.UTF_8));
+        }
+    }
+
+    protected StompSession connect(String authorization) throws Exception {
+        WebSocketStompClient client = new WebSocketStompClient(new StandardWebSocketClient());
+        client.setMessageConverter(new SimpleMessageConverter());
+        StompHeaders headers = new StompHeaders();
+        if (authorization != null) {
+            headers.add("Authorization", authorization);
+        }
+        return client.connectAsync("ws://localhost:" + port + "/ws", new WebSocketHttpHeaders(), headers,
+                new StompSessionHandlerAdapter() { }).get(5, TimeUnit.SECONDS);
+    }
+
+    /** Collects the live messages of one of the user's queues. */
+    protected BlockingQueue<String> listen(Account user, String queue) throws Exception {
+        BlockingQueue<String> messages = new LinkedBlockingQueue<>();
+        connect("Bearer " + user.accessToken()).subscribe("/user/queue/" + queue, new Collector(messages));
+        Thread.sleep(300); // the subscription is not confirmed by the server
+        return messages;
     }
 }

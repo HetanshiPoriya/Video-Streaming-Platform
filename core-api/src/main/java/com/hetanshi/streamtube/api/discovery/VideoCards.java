@@ -7,15 +7,15 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 /** The part that all video lists have in common. */
-final class VideoCards {
+public final class VideoCards {
 
-    static final String COLUMNS =
+    public static final String COLUMNS =
             " v.id, v.title, ch.handle, ch.name, v.duration_sec, v.view_count, v.published_at ";
 
     private VideoCards() {
     }
 
-    static VideoCard map(ResultSet row, int number) throws SQLException {
+    public static VideoCard map(ResultSet row, int number) throws SQLException {
         UUID id = row.getObject("id", UUID.class);
         OffsetDateTime published = row.getObject("published_at", OffsetDateTime.class);
         return new VideoCard(id, row.getString("title"), "@" + row.getString("handle"), row.getString("name"),

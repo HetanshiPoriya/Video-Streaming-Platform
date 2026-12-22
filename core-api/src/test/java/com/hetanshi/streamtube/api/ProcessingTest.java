@@ -11,7 +11,6 @@ import com.hetanshi.streamtube.common.events.Topics;
 import com.hetanshi.streamtube.common.events.VideoFailed;
 import com.hetanshi.streamtube.common.events.VideoProgress;
 import com.hetanshi.streamtube.common.events.VideoReady;
-import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
@@ -23,17 +22,9 @@ import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.messaging.converter.SimpleMessageConverter;
-import org.springframework.messaging.simp.stomp.StompFrameHandler;
-import org.springframework.messaging.simp.stomp.StompHeaders;
 import org.springframework.messaging.simp.stomp.StompSession;
-import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
-import org.springframework.web.socket.WebSocketHttpHeaders;
-import org.springframework.web.socket.client.standard.StandardWebSocketClient;
-import org.springframework.web.socket.messaging.WebSocketStompClient;
 import tools.jackson.databind.JsonNode;
 
 class ProcessingTest extends IntegrationTest {
@@ -42,8 +33,6 @@ class ProcessingTest extends IntegrationTest {
     ProcessingService processing;
     @Autowired
     KafkaTemplate<String, String> kafka;
-    @Value("${local.server.port}")
-    int port;
 
     private Account account;
 
@@ -130,8 +119,8 @@ class ProcessingTest extends IntegrationTest {
     @Test
     void workerEventsFromKafkaReachOnlyTheUploadersBrowser() throws Exception {
         UUID id = uploadedVideo("PRIVATE");
-        BlockingQueue<String> mine = listen(account);
-        BlockingQueue<String> someoneElses = listen(register());
+        BlockingQueue<String> mine = listen(account, "video-status");
+        BlockingQueue<String> someoneElses = listen(register(), "video-status");
 
         kafka.send(Topics.VIDEO_PROGRESS, id.toString(), json.writeValueAsString(new VideoProgress(id, 45)));
         assertUpdate(mine, id, "PROCESSING", 45);
@@ -156,36 +145,6 @@ class ProcessingTest extends IntegrationTest {
         StompSession listener = connect(bearer());
         listener.subscribe("/queue/video-status", new Collector(new LinkedBlockingQueue<>()));
         Awaitility.await().atMost(Duration.ofSeconds(5)).until(() -> !listener.isConnected());
-    }
-
-    private record Collector(BlockingQueue<String> messages) implements StompFrameHandler {
-        @Override
-        public Type getPayloadType(StompHeaders headers) {
-            return byte[].class;
-        }
-
-        @Override
-        public void handleFrame(StompHeaders headers, Object payload) {
-            messages.add(new String((byte[]) payload, StandardCharsets.UTF_8));
-        }
-    }
-
-    private StompSession connect(String authorization) throws Exception {
-        WebSocketStompClient client = new WebSocketStompClient(new StandardWebSocketClient());
-        client.setMessageConverter(new SimpleMessageConverter());
-        StompHeaders headers = new StompHeaders();
-        if (authorization != null) {
-            headers.add("Authorization", authorization);
-        }
-        return client.connectAsync("ws://localhost:" + port + "/ws", new WebSocketHttpHeaders(), headers,
-                new StompSessionHandlerAdapter() { }).get(5, TimeUnit.SECONDS);
-    }
-
-    private BlockingQueue<String> listen(Account user) throws Exception {
-        BlockingQueue<String> messages = new LinkedBlockingQueue<>();
-        connect("Bearer " + user.accessToken()).subscribe("/user/queue/video-status", new Collector(messages));
-        Thread.sleep(300); // the subscription is not confirmed by the server
-        return messages;
     }
 
     private void assertUpdate(BlockingQueue<String> messages, UUID id, String status, int progress) throws Exception {
