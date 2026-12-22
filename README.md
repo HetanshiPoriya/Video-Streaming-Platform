@@ -2,7 +2,7 @@
 
 A video streaming backend: resumable uploads of large files, transcoding to several qualities, and adaptive playback, with channels, subscriptions, comments and search.
 
-Built in phases. **Phases 1 to 4 are complete:** accounts, resumable uploads, transcoding and adaptive playback. The Nginx cache in front of the API is configured but has not been run yet.
+Built in phases. **Phases 1 to 5 are complete:** accounts, resumable uploads, transcoding, adaptive playback, and views, likes, comments and subscriptions. The Nginx cache in front of the API is configured but has not been run yet.
 
 | Phase | Scope | Status |
 |---|---|---|
@@ -10,7 +10,7 @@ Built in phases. **Phases 1 to 4 are complete:** accounts, resumable uploads, tr
 | 2 | Resumable multipart uploads | Done |
 | 3 | FFmpeg transcoding pipeline (HLS) | Done |
 | 4 | Adaptive playback, resume, video management | Done, Nginx cache untested |
-| 5 | Views, reactions, comments, subscriptions | Planned |
+| 5 | Views, reactions, comments, subscriptions | Done |
 | 6 | Search, feed, trending, recommendations | Planned |
 | 7 | Notifications, private videos, playlists | Planned |
 | 8 | Metrics, tracing, load tests | Planned |
@@ -18,7 +18,7 @@ Built in phases. **Phases 1 to 4 are complete:** accounts, resumable uploads, tr
 
 ## Stack
 
-Java 21, Spring Boot 4, PostgreSQL, Flyway, Spring Security (JWT), SeaweedFS (S3-compatible storage), Kafka, FFmpeg, WebSocket (STOMP), OpenAPI. Nginx (optional cache). Later phases add Redis and Elasticsearch.
+Java 21, Spring Boot 4, PostgreSQL, Flyway, Spring Security (JWT), SeaweedFS (S3-compatible storage), Kafka, FFmpeg, WebSocket (STOMP), OpenAPI. Nginx (optional cache). Search in phase 6 adds Elasticsearch.
 
 ## Run it locally
 
@@ -97,6 +97,15 @@ The pipeline tests replace FFmpeg with a small stand-in program. `RealFfmpegTest
 | PATCH | `/api/videos/{id}` | Owner | Edit title, description, category, tags or visibility |
 | DELETE | `/api/videos/{id}` | Owner | Delete the video |
 | PUT | `/api/videos/{id}/progress` | Signed in | Save the watch position |
+| POST | `/api/videos/{id}/views` | Public | Count a view, at most one per viewer in 30 minutes |
+| PUT | `/api/videos/{id}/reaction` | Signed in | `LIKE`, `DISLIKE` or `NONE` |
+| GET | `/api/videos/{id}/comments?sort=new\|top&cursor=` | Public | Comments, 20 per page |
+| POST | `/api/videos/{id}/comments` | Signed in | Comment, or reply with a `parentId`; 5 per minute |
+| GET | `/api/comments/{id}/replies?cursor=` | Public | Replies, oldest first |
+| PATCH | `/api/comments/{id}` | Author | Edit a comment |
+| DELETE | `/api/comments/{id}` | Author or video owner | Delete a comment |
+| PUT, DELETE | `/api/comments/{id}/like` | Signed in | Like a comment, or take it back |
+| POST, DELETE | `/api/channels/{handle}/subscribe` | Signed in | Subscribe or unsubscribe |
 | GET | `/api/studio/videos?cursor=` | Signed in | Own videos in any status, 20 per page |
 | GET | `/stream/{id}/master.m3u8` | Public | Playlists and segments of a video that is not private |
 | GET | `/thumbs/{id}.jpg` | Public | Thumbnail of a video that is not private |
@@ -165,11 +174,25 @@ The player loads `master.m3u8`, which lists the qualities, and then fetches 6-se
 
 Known limits: private videos cannot be played yet, not even by their owner, until signed links arrive in phase 7. Deleting a video hides it at once, but its files stay in storage. After a video becomes private, a cache may keep serving copies for up to an hour.
 
+## How views are counted
+
+```mermaid
+flowchart LR
+    P[Player: 30 s watched] --> D{Counted in the last 30 min?}
+    D -- yes --> X[Ignore]
+    D -- no --> W[(pending_views)]
+    W -- every 60 s, in one batch --> V[(videos.view_count)]
+```
+
+A video shorter than a minute counts after half of it. Signed-in viewers are recognised by account, guests by a keyed hash of address and browser. The number on the page is the stored count plus the waiting views, so it looks live.
+
+Comments, likes and subscriptions change their row and the matching counter in one transaction, so the two always agree, even when a button is clicked many times at once.
+
 ## Project layout
 
 ```
 common/              shared by all services: events, storage client, error format
-core-api/            the REST API, split into modules: auth, channel, video, upload, playback, outbox
+core-api/            the REST API, split into modules: auth, channel, video, upload, playback, engagement, outbox
 transcoder-worker/   converts uploaded videos, run as many as needed
 web-demo/            demo web pages in plain HTML and JavaScript
 infra/               Nginx configuration
@@ -183,7 +206,7 @@ scripts/             local development helpers
 | One modular API, separate workers later | Microservices from the start | Simpler to build and deploy; only transcoding needs to scale on its own |
 | 15-minute JWT access tokens, 7-day refresh tokens | Server sessions | No session lookup per request, while a stolen access token expires quickly |
 | Refresh tokens are single-use and stored as SHA-256 hashes | Long-lived tokens in plain text | A used token cannot be replayed, and a leaked table cannot be used to log in |
-| Refresh tokens in PostgreSQL behind `RefreshTokenStore` | Redis | One less service for now; Redis arrives with view counting and can replace it behind the same interface |
+| Refresh tokens in PostgreSQL behind `RefreshTokenStore` | Redis | One less service; Redis can replace it later behind the same interface |
 | Spring Security's resource server for JWT checks | A hand-written filter | Less security-critical code to maintain |
 | Flyway migrations, Hibernate only validates | Hibernate creates tables | Schema changes are versioned and reviewable |
 | Tests on a temporary real PostgreSQL | H2 in memory | H2 behaves differently from PostgreSQL |
@@ -207,3 +230,9 @@ scripts/             local development helpers
 | Private videos answer 404 to others | 403 | A 403 would confirm that the video exists |
 | Page cursors in the studio list | Page numbers | New uploads cannot shift the list and cause repeats |
 | Watch positions in PostgreSQL | Redis with a periodic flush | Simple and durable; one small write per viewer every 15 seconds |
+| Views wait in a table and are added in batches | Update the video for every view | Viewers of a popular video would all wait for the same row |
+| View counting in PostgreSQL | Redis counters and HyperLogLog | One less service, no views lost in a crash and exact unique viewers; the cost is one row per viewer and video, which Redis would handle better at a much larger scale |
+| Primary keys and `ON CONFLICT` stop double likes and views | Check first, then insert | Two parallel requests can both pass a check |
+| Counters are stored next to the rows they count | `count(*)` on every read | Reading a page stays fast however many likes there are |
+| The comment limit locks the user's row | Count without a lock | Parallel requests could otherwise slip past the limit |
+| A deleted comment with replies stays as an empty placeholder | Delete the replies too | Other people's replies survive, while the deleted text is really erased |
