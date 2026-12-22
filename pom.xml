@@ -22,6 +22,7 @@
     <module>common</module>
     <module>core-api</module>
     <module>transcoder-worker</module>
+    <module>system-tests</module>
   </modules>
 
   <properties>
