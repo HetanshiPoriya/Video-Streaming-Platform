@@ -6,3 +6,6 @@ tools/
 *.iml
 .vscode/
 .DS_Store
+infra/nginx/cache/
+infra/nginx/logs/
+infra/nginx/temp/
