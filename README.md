@@ -1,8 +1,8 @@
 # StreamTube
 
-A video streaming backend: resumable uploads of large files, transcoding to several qualities, and adaptive playback, with channels, subscriptions, comments and search.
+A video streaming backend: resumable uploads of large files, transcoding to several qualities, and adaptive playback, with channels, subscriptions, comments, search, playlists and notifications.
 
-Built in phases. **Phases 1 to 6 are complete:** accounts, resumable uploads, transcoding, adaptive playback, views, likes, comments, subscriptions, search, trending, recommendations and watch history. The Nginx cache in front of the API is configured but has not been run yet.
+Built in phases. **Phases 1 to 7 are complete:** accounts, resumable uploads, transcoding, adaptive playback, views, likes, comments, subscriptions, search, trending, recommendations, watch history, notifications, private videos and playlists. The Nginx cache in front of the API is configured but has not been run yet.
 
 | Phase | Scope | Status |
 |---|---|---|
@@ -12,7 +12,7 @@ Built in phases. **Phases 1 to 6 are complete:** accounts, resumable uploads, tr
 | 4 | Adaptive playback, resume, video management | Done, Nginx cache untested |
 | 5 | Views, reactions, comments, subscriptions | Done |
 | 6 | Search, feed, trending, recommendations | Done |
-| 7 | Notifications, private videos, playlists | Planned |
+| 7 | Notifications, private videos, playlists | Done |
 | 8 | Metrics, tracing, load tests | Planned |
 | 9 | Full integration tests and polish | Planned |
 
@@ -57,7 +57,7 @@ Uploading works with the steps above. To process the uploads you also need [Kafk
 java -jar transcoder-worker/target/transcoder-worker-0.1.0-SNAPSHOT.jar
 ```
 
-When a video is ready, set it to Unlisted or Public on <http://localhost:8080/studio.html> and open it from there. The pages use the browser's own HLS player, which current Chromium browsers and Safari have; Firefox on the desktop does not.
+When a video is ready, open it from <http://localhost:8080/studio.html>. It is private until you set it to Unlisted or Public there. The pages use the browser's own HLS player, which current Chromium browsers and Safari have; Firefox on the desktop does not.
 
 Start more workers to process more videos at once, up to six. While `EVENTS_ENABLED=false`, finished uploads wait in the outbox table and are sent later.
 
@@ -113,15 +113,25 @@ The pipeline tests replace FFmpeg with a small stand-in program. `RealFfmpegTest
 | GET | `/api/feed?cursor=` | Signed in | New videos of followed channels |
 | GET | `/api/history?cursor=` | Signed in | Watched videos, last first |
 | DELETE | `/api/history/{videoId}` | Signed in | Forget one watched video |
+| GET | `/api/notifications?cursor=` | Signed in | New videos of followed channels, 20 per page |
+| GET | `/api/notifications/unread` | Signed in | How many are unread |
+| POST | `/api/notifications/read` | Signed in | Mark all as read |
+| GET | `/api/playlists?videoId=` | Signed in | Own playlists, and whether each contains the video |
+| POST | `/api/playlists` | Signed in | Create a playlist, private unless stated |
+| GET | `/api/playlists/{id}` | Public, private ones owner only | A playlist and its videos |
+| PATCH, DELETE | `/api/playlists/{id}` | Owner | Edit title or visibility, or delete it |
+| POST | `/api/playlists/{id}/items` | Owner | Add a video at the end |
+| DELETE | `/api/playlists/{id}/items/{videoId}` | Owner | Remove a video |
 | GET | `/api/studio/videos?cursor=` | Signed in | Own videos in any status, 20 per page |
 | GET | `/stream/{id}/master.m3u8` | Public | Playlists and segments of a video that is not private |
 | GET | `/thumbs/{id}.jpg` | Public | Thumbnail of a video that is not private |
+| GET | `/private/{id}/{token}/...` | Signed link | The same files of a private video |
 | GET | `/api/videos/{id}/processing` | Owner | Processing status and progress |
 | POST | `/api/videos/{id}/processing/retry` | Owner | Process a failed video again |
 
 Search options: `sort` is `relevance`, `newest` or `views`; `uploaded` is `any`, `day`, `week`, `month` or `year`; `duration` is `any`, `short` (under 4 minutes), `medium` or `long` (over 20 minutes).
 
-Live progress arrives over STOMP at `/ws`: connect with an `Authorization: Bearer` header and subscribe to `/user/queue/video-status`.
+Live messages arrive over STOMP at `/ws`: connect with an `Authorization: Bearer` header and subscribe to `/user/queue/video-status` for processing progress or `/user/queue/notifications` for new videos.
 
 Every error has the same shape:
 
@@ -181,7 +191,9 @@ A video gets every quality from 360p, 480p, 720p and 1080p that is not larger th
 
 The player loads `master.m3u8`, which lists the qualities, and then fetches 6-second segments. It picks the quality of each next segment by the measured connection speed. The page saves the position every 15 seconds, on pause and on leaving, and continues there next time unless the viewer had barely started or was almost done.
 
-Known limits: private videos cannot be played yet, not even by their owner, until signed links arrive in phase 7. Deleting a video hides it at once, but its files stay in storage. After a video becomes private, a cache may keep serving copies for up to an hour.
+**Private videos.** The owner gets an address like `/private/{id}/{expiry}-{signature}/master.m3u8`. The signature covers the video and the expiry time, so it opens only this video, for 6 to 7 hours. Anyone who has the whole address can use it until then. Shared caches never store these files.
+
+Known limits: a video left open for longer than the link lasts must be reloaded. Deleting a video hides it at once, but its files stay in storage. After a video becomes private, a cache may keep serving copies for up to an hour.
 
 ## How views are counted
 
@@ -207,11 +219,17 @@ Comments, likes and subscriptions change their row and the matching counter in o
 
 **Subscription feed.** It is collected when someone opens it, instead of being written to every follower when a video is published.
 
+## How subscribers are notified
+
+Every 5 seconds a job looks for published videos that were not announced yet. In one transaction it writes a notification for each subscriber and marks the video, so a crash neither skips nor repeats anyone. After that, subscribers with an open page get a live message. A video is announced once, even if it is hidden and shown again. Notifications are deleted after 90 days.
+
+This does not need Kafka: the `video.published` event is still sent for other services, but nothing here depends on it.
+
 ## Project layout
 
 ```
 common/              shared by all services: events, storage client, error format
-core-api/            the REST API, split into modules: auth, channel, video, upload, playback, engagement, discovery, outbox
+core-api/            the REST API, split into modules: auth, channel, video, upload, playback, engagement, discovery, notification, playlist, outbox
 transcoder-worker/   converts uploaded videos, run as many as needed
 web-demo/            demo web pages in plain HTML and JavaScript
 infra/               Nginx configuration
@@ -261,3 +279,8 @@ scripts/             local development helpers
 | The feed is collected on read | Written to each follower on publish | One upload of a channel with a million followers would cause a million writes; following very many channels makes reading slower |
 | Trending is calculated every 10 minutes | On every visit | Opening the home page stays cheap |
 | Page numbers in search, limited to 50 pages | Cursors | The order depends on a calculated score, and nobody reads that far |
+| The signature is part of the path of a private video | A `?token=` parameter | Players find segments relative to the playlist and would drop the parameter |
+| Private files pass through Nginx uncached and the API checks each one | `auth_request` in Nginx | Only the owner watches them, so a cache saves nothing, and the check exists in one place |
+| Notifications are written by a job that finds new videos in the database | A Kafka consumer | Works without Kafka, and the mark on the video makes repeats impossible |
+| One notification row per subscriber | Collect them on read, like the feed | Each person has their own read state; the job keeps the many writes away from the person who publishes |
+| Hidden videos stay in a playlist but are not shown | Remove them | They come back in the same place if the owner shows them again |
