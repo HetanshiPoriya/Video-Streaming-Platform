@@ -2,7 +2,7 @@
 
 A video streaming backend: resumable uploads of large files, transcoding to several qualities, and adaptive playback, with channels, subscriptions, comments and search.
 
-Built in phases. **Phases 1 to 5 are complete:** accounts, resumable uploads, transcoding, adaptive playback, and views, likes, comments and subscriptions. The Nginx cache in front of the API is configured but has not been run yet.
+Built in phases. **Phases 1 to 6 are complete:** accounts, resumable uploads, transcoding, adaptive playback, views, likes, comments, subscriptions, search, trending, recommendations and watch history. The Nginx cache in front of the API is configured but has not been run yet.
 
 | Phase | Scope | Status |
 |---|---|---|
@@ -11,14 +11,14 @@ Built in phases. **Phases 1 to 5 are complete:** accounts, resumable uploads, tr
 | 3 | FFmpeg transcoding pipeline (HLS) | Done |
 | 4 | Adaptive playback, resume, video management | Done, Nginx cache untested |
 | 5 | Views, reactions, comments, subscriptions | Done |
-| 6 | Search, feed, trending, recommendations | Planned |
+| 6 | Search, feed, trending, recommendations | Done |
 | 7 | Notifications, private videos, playlists | Planned |
 | 8 | Metrics, tracing, load tests | Planned |
 | 9 | Full integration tests and polish | Planned |
 
 ## Stack
 
-Java 21, Spring Boot 4, PostgreSQL, Flyway, Spring Security (JWT), SeaweedFS (S3-compatible storage), Kafka, FFmpeg, WebSocket (STOMP), OpenAPI. Nginx (optional cache). Search in phase 6 adds Elasticsearch.
+Java 21, Spring Boot 4, PostgreSQL (also for full-text search), Flyway, Spring Security (JWT), SeaweedFS (S3-compatible storage), Kafka, FFmpeg, WebSocket (STOMP), OpenAPI. Nginx (optional cache).
 
 ## Run it locally
 
@@ -47,7 +47,7 @@ You need JDK 21 or newer and PostgreSQL. Maven comes with the project.
    java -jar core-api/target/core-api-0.1.0-SNAPSHOT.jar
    ```
 
-5. Open <http://localhost:8080/upload.html> to upload a video, or <http://localhost:8080/swagger-ui.html> for the API docs.
+5. Open <http://localhost:8080> for the home page, <http://localhost:8080/upload.html> to create an account and upload a video, or <http://localhost:8080/swagger-ui.html> for the API docs.
 
 ### Processing videos
 
@@ -106,11 +106,20 @@ The pipeline tests replace FFmpeg with a small stand-in program. `RealFfmpegTest
 | DELETE | `/api/comments/{id}` | Author or video owner | Delete a comment |
 | PUT, DELETE | `/api/comments/{id}/like` | Signed in | Like a comment, or take it back |
 | POST, DELETE | `/api/channels/{handle}/subscribe` | Signed in | Subscribe or unsubscribe |
+| GET | `/api/search?q=&sort=&uploaded=&duration=&category=&page=` | Public | Search, 20 per page |
+| GET | `/api/search/suggest?q=` | Public | Up to 8 titles while typing |
+| GET | `/api/trending?category=` | Public | Up to 50 popular videos |
+| GET | `/api/videos/{id}/up-next` | Public | Up to 12 recommendations |
+| GET | `/api/feed?cursor=` | Signed in | New videos of followed channels |
+| GET | `/api/history?cursor=` | Signed in | Watched videos, last first |
+| DELETE | `/api/history/{videoId}` | Signed in | Forget one watched video |
 | GET | `/api/studio/videos?cursor=` | Signed in | Own videos in any status, 20 per page |
 | GET | `/stream/{id}/master.m3u8` | Public | Playlists and segments of a video that is not private |
 | GET | `/thumbs/{id}.jpg` | Public | Thumbnail of a video that is not private |
 | GET | `/api/videos/{id}/processing` | Owner | Processing status and progress |
 | POST | `/api/videos/{id}/processing/retry` | Owner | Process a failed video again |
+
+Search options: `sort` is `relevance`, `newest` or `views`; `uploaded` is `any`, `day`, `week`, `month` or `year`; `duration` is `any`, `short` (under 4 minutes), `medium` or `long` (over 20 minutes).
 
 Live progress arrives over STOMP at `/ws`: connect with an `Authorization: Bearer` header and subscribe to `/user/queue/video-status`.
 
@@ -188,11 +197,21 @@ A video shorter than a minute counts after half of it. Signed-in viewers are rec
 
 Comments, likes and subscriptions change their row and the matching counter in one transaction, so the two always agree, even when a button is clicked many times at once.
 
+## How videos are found
+
+**Search.** `video_search` holds the word stems of every public video, so "running" also finds "run". Title words weigh most, then tags and the channel name, then the description, and popular videos rank a little higher. If no video contains the words, videos with a similar spelling are shown instead, so "crciket" still finds "cricket". Database triggers update the index in the same transaction as the change.
+
+**Trending.** Every 10 minutes the last 24 hours are added up: a view counts 1, a like or a comment 0.5, and everything loses 10% of its weight per hour. Quiet days are filled up with the newest videos.
+
+**Up next.** 50% of the score is what other viewers of this video also watched, 30% shared words, tags and channel, and 20% popularity. Videos the viewer has already seen are left out.
+
+**Subscription feed.** It is collected when someone opens it, instead of being written to every follower when a video is published.
+
 ## Project layout
 
 ```
 common/              shared by all services: events, storage client, error format
-core-api/            the REST API, split into modules: auth, channel, video, upload, playback, engagement, outbox
+core-api/            the REST API, split into modules: auth, channel, video, upload, playback, engagement, discovery, outbox
 transcoder-worker/   converts uploaded videos, run as many as needed
 web-demo/            demo web pages in plain HTML and JavaScript
 infra/               Nginx configuration
@@ -236,3 +255,9 @@ scripts/             local development helpers
 | Counters are stored next to the rows they count | `count(*)` on every read | Reading a page stays fast however many likes there are |
 | The comment limit locks the user's row | Count without a lock | Parallel requests could otherwise slip past the limit |
 | A deleted comment with replies stays as an empty placeholder | Delete the replies too | Other people's replies survive, while the deleted text is really erased |
+| Search in PostgreSQL | Elasticsearch | No extra server with 1 to 2 GB of memory, and the index can never disagree with the data; Elasticsearch would be better with millions of videos, more languages or finer ranking |
+| Triggers update the search index | Kafka events and an indexer | A change is searchable at once, no code path can forget it, and search works without Kafka |
+| Typo search only when nothing matches | Always mix in similar words | Exact results stay free of noise |
+| The feed is collected on read | Written to each follower on publish | One upload of a channel with a million followers would cause a million writes; following very many channels makes reading slower |
+| Trending is calculated every 10 minutes | On every visit | Opening the home page stays cheap |
+| Page numbers in search, limited to 50 pages | Cursors | The order depends on a calculated score, and nobody reads that far |
