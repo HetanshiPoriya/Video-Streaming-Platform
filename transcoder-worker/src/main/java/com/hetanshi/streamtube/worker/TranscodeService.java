@@ -26,14 +26,16 @@ public class TranscodeService {
     private final WorkerStorage storage;
     private final WorkerEvents events;
     private final Ffmpeg ffmpeg;
+    private final WorkFolders folders;
     private final WorkerProperties props;
     private final MeterRegistry meters;
 
-    TranscodeService(WorkerStorage storage, WorkerEvents events, Ffmpeg ffmpeg, WorkerProperties props,
-                     MeterRegistry meters) {
+    TranscodeService(WorkerStorage storage, WorkerEvents events, Ffmpeg ffmpeg, WorkFolders folders,
+                     WorkerProperties props, MeterRegistry meters) {
         this.storage = storage;
         this.events = events;
         this.ffmpeg = ffmpeg;
+        this.folders = folders;
         this.props = props;
         this.meters = meters;
     }
@@ -51,7 +53,7 @@ public class TranscodeService {
 
         Timer.Sample time = Timer.start(meters);
         String outcome = "error";
-        Path work = Files.createTempDirectory("transcode-");
+        Path work = folders.create();
         try {
             VideoReady result = transcode(job, work);
             storage.saveResult(result);
@@ -78,7 +80,8 @@ public class TranscodeService {
         storage.downloadRaw(job.rawKey(), input);
         ProbeResult probe = ffmpeg.probe(input);
         if (probe.durationSec() > props.maxDuration().toSeconds()) {
-            throw new InvalidMediaException("Videos can be at most " + props.maxDuration().toMinutes() + " minutes long");
+            throw new InvalidMediaException(
+                    "Videos can be at most " + props.maxDuration().toMinutes() + " minutes long");
         }
         progress.update(10);
 

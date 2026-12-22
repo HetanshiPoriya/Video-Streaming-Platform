@@ -226,7 +226,7 @@ class TranscodePipelineTest {
 
     private static long workDirectories() throws Exception {
         try (Stream<Path> files = Files.list(Path.of(System.getProperty("java.io.tmpdir")))) {
-            return files.filter(path -> path.getFileName().toString().startsWith("transcode-")).count();
+            return files.filter(path -> path.getFileName().toString().startsWith("streamtube-transcode-")).count();
         }
     }
 }

@@ -69,7 +69,8 @@ public class UploadService {
             Video video = Video.newUpload(videoId, channelId, title(request), request.fileName(),
                     request.sizeBytes(), key, uploadId, props.partSize().toBytes());
             video.describe(request.description(), request.category(),
-                    request.visibility() == null ? Visibility.PRIVATE : request.visibility(), request.tags() == null ? Set.of() : request.tags());
+                    request.visibility() == null ? Visibility.PRIVATE : request.visibility(),
+                    request.tags() == null ? Set.of() : request.tags());
             videos.save(video);
             count("started");
             return new InitUploadResponse(videoId, uploadId, video.getPartSizeBytes(), video.getTotalParts());
