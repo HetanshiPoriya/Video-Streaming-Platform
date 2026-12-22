@@ -2,7 +2,6 @@ package com.hetanshi.streamtube.api.discovery;
 
 import com.hetanshi.streamtube.api.discovery.DiscoveryDtos.VideoCard;
 import com.hetanshi.streamtube.api.video.Category;
-import java.sql.Types;
 import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -21,21 +20,25 @@ public class TrendingService {
         this.jdbc = jdbc;
     }
 
-    /** Quiet days are filled up with the newest videos. */
+    /**
+     * Quiet days are filled up with the newest videos. The list size is part of the text and not a parameter:
+     * PostgreSQL would otherwise expect a long list and read every video.
+     */
     @Transactional(readOnly = true)
     public List<VideoCard> list(Category category) {
+        String inCategory = category == null ? "" : " AND category = :category";
         return jdbc.sql("SELECT" + VideoCards.COLUMNS + """
-                FROM videos v JOIN channels ch ON ch.id = v.channel_id LEFT JOIN trending t ON t.video_id = v.id
-                WHERE v.status = 'READY' AND v.visibility = 'PUBLIC'
-                  AND (CAST(:category AS text) IS NULL OR v.category = :category)
-                  AND (t.video_id IS NOT NULL OR v.id IN (
-                         SELECT n.id FROM videos n WHERE n.status = 'READY' AND n.visibility = 'PUBLIC'
-                           AND (CAST(:category AS text) IS NULL OR n.category = :category)
-                         ORDER BY n.published_at DESC, n.id DESC LIMIT :limit))
-                ORDER BY t.score DESC NULLS LAST, v.published_at DESC, v.id DESC LIMIT :limit
-                """)
-                .param("category", category == null ? null : category.name(), Types.VARCHAR)
-                .param("limit", LIST_SIZE).query(VideoCards::map).list();
+                FROM (SELECT video_id, score FROM trending
+                      UNION ALL
+                      (SELECT id, NULL FROM videos WHERE status = 'READY' AND visibility = 'PUBLIC'%1$s
+                         AND NOT EXISTS (SELECT 1 FROM trending WHERE video_id = videos.id)
+                       ORDER BY published_at DESC, id DESC LIMIT %2$d)) t
+                JOIN videos v ON v.id = t.video_id JOIN channels ch ON ch.id = v.channel_id
+                WHERE v.status = 'READY' AND v.visibility = 'PUBLIC'%1$s
+                ORDER BY t.score DESC NULLS LAST, v.published_at DESC, v.id DESC LIMIT %2$d
+                """.formatted(inCategory, LIST_SIZE))
+                .param("category", category == null ? "" : category.name())
+                .query(VideoCards::map).list();
     }
 
     /** A like or a comment counts as half a view, and several comments of one person as one. */

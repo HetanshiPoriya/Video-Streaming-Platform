@@ -70,6 +70,33 @@ class DiscoveryTest extends IntegrationTest {
     }
 
     @Test
+    void aCorrectedWordFindsEveryVideoWithIt() throws Exception {
+        UUID train = published("Mountain train", 0);
+        UUID city = published("City near the mountain", 0);
+        published("Fountain pens", 0);
+        assertThat(search("montain")).containsExactlyInAnyOrder(train, city);
+        assertThat(search("montain xqzwv")).containsExactlyInAnyOrder(train, city); // nothing resembles the second
+        assertThat(search("the montain cty")).containsExactly(city);
+    }
+
+    @Test
+    void videosWithSomeOfTheWordsAreShownIfNoneHasAll() throws Exception {
+        UUID chess = published("Chess openings", 0);
+        UUID yoga = published("Yoga at home", 0);
+        published("Cooking rice", 0);
+        assertThat(search("chess yoga")).containsExactlyInAnyOrder(chess, yoga);
+        assertThat(search("chess -openings")).doesNotContain(yoga);
+    }
+
+    @Test
+    void wordsOfDeletedVideosAreNotUsedForCorrections() throws Exception {
+        UUID gone = published("Crickett", 0);
+        UUID cricket = published("Cricket", 0);
+        jdbc.sql("UPDATE videos SET visibility = 'PRIVATE' WHERE id = ?").param(gone).update();
+        assertThat(search("crickettt")).containsExactly(cricket);
+    }
+
+    @Test
     void popularVideosRankHigherAmongEqualMatches() throws Exception {
         UUID unknown = published("Java course", 0);
         UUID popular = published("Java course", 100_000);
