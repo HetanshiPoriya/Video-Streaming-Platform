@@ -2,19 +2,56 @@
 
 A video streaming backend: resumable uploads of large files, transcoding to several qualities, and adaptive playback, with channels, subscriptions, comments, search, playlists and notifications.
 
-Built in phases. **Phases 1 to 8 are complete:** accounts, resumable uploads, transcoding, adaptive playback, views, likes, comments, subscriptions, search, trending, recommendations, watch history, notifications, private videos, playlists, monitoring and load tests. The Nginx cache in front of the API is configured but has not been run yet.
+![Uploading a video, watching its processing, and playing it while the quality rises from 360p to 1080p](docs/demo.gif)
+
+*A video is uploaded, converted and played. The recording starts playback on a slowed-down connection in 360p and then lifts the limit. Processing is shown faster than it was.*
+
+## How it fits together
+
+```mermaid
+flowchart LR
+    B[Browser] -->|pages, API, video files| N[Nginx cache, optional]
+    N --> A[Core API]
+    B -->|upload parts, presigned| S[(Object storage)]
+    A <-->|live updates| B
+    A --> P[(PostgreSQL)]
+    A -->|video.uploaded, from the outbox| K[[Kafka]]
+    K --> W1[Worker with FFmpeg]
+    K --> W2[Worker with FFmpeg]
+    W1 & W2 -->|segments, thumbnail| S
+    W1 & W2 -->|progress, ready, failed| K
+    A -->|reads segments| S
+```
+
+## Results
+
+Measured on one laptop with 12 threads that ran everything at once. [Load tests](#load-tests) has the details.
+
+| What | Result |
+|---|---|
+| Counting views of one video | 3,000 per second, 95% within 31 ms, none failed |
+| Search in 20,000 videos | 95% within 19 ms, with a typing mistake 22 ms |
+| Subscription feed | 95% within 12 ms |
+| Converting 1080p video into four qualities | about 25 seconds per minute of video |
+| 20 viewers of one video through Nginx | each segment read from the API once, the other 95% of requests came from the cache |
+| One segment | 11 ms from the cache, 67 ms from the API |
+| Worker killed in the middle of a job | another one finishes the video |
+
+## Status
+
+All nine phases are done. Not run yet: Grafana and Zipkin themselves, and the containers in `docker-compose.yml`.
 
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Accounts, channels, API foundation | Done |
 | 2 | Resumable multipart uploads | Done |
 | 3 | FFmpeg transcoding pipeline (HLS) | Done |
-| 4 | Adaptive playback, resume, video management | Done, Nginx cache untested |
+| 4 | Adaptive playback, resume, video management | Done |
 | 5 | Views, reactions, comments, subscriptions | Done |
 | 6 | Search, feed, trending, recommendations | Done |
 | 7 | Notifications, private videos, playlists | Done |
 | 8 | Metrics, tracing, load tests | Done, Grafana and Zipkin themselves not run yet |
-| 9 | Full integration tests and polish | Planned |
+| 9 | End-to-end tests and polish | Done |
 
 ## Stack
 
@@ -63,7 +100,7 @@ Start more workers on other computers to process more videos at once, up to six.
 
 ### Nginx (optional)
 
-The API can serve everything by itself. [infra/nginx/nginx.conf](infra/nginx/nginx.conf) puts Nginx in front as a small CDN on <http://localhost:8000>: it serves the pages, forwards API calls and caches video files, and reports `HIT` or `MISS` in the `X-Cache-Status` header. The start command is in the file. This setup has not been run yet.
+The API can serve everything by itself. [infra/nginx/nginx.conf](infra/nginx/nginx.conf) puts Nginx in front as a small CDN on <http://localhost:8000>: it serves the pages, forwards API calls and caches video files, and reports `HIT` or `MISS` in the `X-Cache-Status` header. The start command is in the file. It accepts connections from this computer only.
 
 ### Monitoring (optional)
 
@@ -83,9 +120,14 @@ Flyway creates the tables on first start. `docker-compose.yml` offers the infras
 ./mvnw verify
 ```
 
+`package` runs the tests of the single parts, `verify` also the system tests. Those start the packaged API and workers as separate programs, with a real PostgreSQL, Kafka, storage and FFmpeg, and use them like a browser would:
+
+- A video is uploaded with an interruption, converted, watched through its private link, published, found by search, announced to a subscriber and deleted.
+- A worker is killed in the middle of a job, and another one finishes it.
+
 The tests start temporary PostgreSQL, SeaweedFS and Kafka servers by themselves, so they need neither Docker nor your data. SeaweedFS must be downloaded first: `scripts/storage.ps1 -InstallOnly`, or point `SEAWEEDFS_BIN` at your own copy.
 
-The pipeline tests replace FFmpeg with a small stand-in program. `RealFfmpegTest` converts real clips and checks that all qualities line up; it is skipped when FFmpeg is neither on the `PATH` nor set in the `FFMPEG_PATH` and `FFPROBE_PATH` environment variables.
+The pipeline tests replace FFmpeg with a small stand-in program. `RealFfmpegTest` converts real clips and checks that all qualities line up; it and the system tests are skipped when FFmpeg is neither on the `PATH` nor set in the `FFMPEG_PATH` and `FFPROBE_PATH` environment variables.
 
 ### Load tests
 
@@ -236,7 +278,9 @@ The player loads `master.m3u8`, which lists the qualities, and then fetches 6-se
 
 **Private videos.** The owner gets an address like `/private/{id}/{expiry}-{signature}/master.m3u8`. The signature covers the video and the expiry time, so it opens only this video, for 6 to 7 hours. Anyone who has the whole address can use it until then. Shared caches never store these files.
 
-Known limits: a video left open for longer than the link lasts must be reloaded. Deleting a video hides it at once, but its files stay in storage. A worker that is killed leaves its temporary files behind. After a video becomes private, a cache may keep serving copies for up to an hour.
+**Deleted videos** disappear at once. Their files are removed from storage a day later, when no worker can still be adding any. Temporary files of a worker that was killed are removed after a day by any worker on the same computer.
+
+Known limits: a video left open for longer than the link lasts must be reloaded. After a video becomes private or is deleted, a cache may keep serving copies for up to an hour.
 
 ## How views are counted
 
@@ -274,6 +318,7 @@ This does not need Kafka: the `video.published` event is still sent for other se
 common/              shared by all services: events, storage client, error format
 core-api/            the REST API, split into modules: auth, channel, video, upload, playback, engagement, discovery, notification, playlist, monitoring, outbox
 transcoder-worker/   converts uploaded videos, run as many as needed
+system-tests/        end-to-end tests of the packaged programs
 web-demo/            demo web pages in plain HTML and JavaScript
 infra/               configuration of Nginx, Prometheus and Grafana
 load-tests/          k6 scripts and their test data
@@ -334,3 +379,6 @@ scripts/             local development helpers
 | The trace id is saved with each outbox event | Start a new trace when it is sent | Otherwise the trace would end at the outbox, and the slow part comes after it |
 | Private links are hidden in traces | Record the full address | Whoever reads a trace could open the video |
 | Traces of jobs that run every few seconds are dropped | Keep everything | They would bury the interesting ones; their timings are still in the metrics |
+| Files of a deleted video are removed a day later | Delete them at once | A worker may still be converting the video and would add files again |
+| System tests start the packaged programs | One test process with everything inside | Covers packaging, configuration and a worker that really dies |
+| System tests without containers | Testcontainers | The same real servers, but nobody needs Docker to run the tests |
