@@ -2,7 +2,7 @@
 
 A video streaming backend: resumable uploads of large files, transcoding to several qualities, and adaptive playback, with channels, subscriptions, comments, search, playlists and notifications.
 
-Built in phases. **Phases 1 to 7 are complete:** accounts, resumable uploads, transcoding, adaptive playback, views, likes, comments, subscriptions, search, trending, recommendations, watch history, notifications, private videos and playlists. The Nginx cache in front of the API is configured but has not been run yet.
+Built in phases. **Phases 1 to 8 are complete:** accounts, resumable uploads, transcoding, adaptive playback, views, likes, comments, subscriptions, search, trending, recommendations, watch history, notifications, private videos, playlists, monitoring and load tests. The Nginx cache in front of the API is configured but has not been run yet.
 
 | Phase | Scope | Status |
 |---|---|---|
@@ -13,12 +13,12 @@ Built in phases. **Phases 1 to 7 are complete:** accounts, resumable uploads, tr
 | 5 | Views, reactions, comments, subscriptions | Done |
 | 6 | Search, feed, trending, recommendations | Done |
 | 7 | Notifications, private videos, playlists | Done |
-| 8 | Metrics, tracing, load tests | Planned |
+| 8 | Metrics, tracing, load tests | Done, Grafana and Zipkin themselves not run yet |
 | 9 | Full integration tests and polish | Planned |
 
 ## Stack
 
-Java 21, Spring Boot 4, PostgreSQL (also for full-text search), Flyway, Spring Security (JWT), SeaweedFS (S3-compatible storage), Kafka, FFmpeg, WebSocket (STOMP), OpenAPI. Nginx (optional cache).
+Java 21, Spring Boot 4, PostgreSQL (also for full-text search), Flyway, Spring Security (JWT), SeaweedFS (S3-compatible storage), Kafka, FFmpeg, WebSocket (STOMP), OpenAPI, Micrometer. Optional: Nginx (cache), Prometheus, Grafana, Zipkin, k6 (load tests).
 
 ## Run it locally
 
@@ -59,11 +59,21 @@ java -jar transcoder-worker/target/transcoder-worker-0.1.0-SNAPSHOT.jar
 
 When a video is ready, open it from <http://localhost:8080/studio.html>. It is private until you set it to Unlisted or Public there. The pages use the browser's own HLS player, which current Chromium browsers and Safari have; Firefox on the desktop does not.
 
-Start more workers to process more videos at once, up to six. While `EVENTS_ENABLED=false`, finished uploads wait in the outbox table and are sent later.
+Start more workers on other computers to process more videos at once, up to six. On the same computer they gain nothing, because FFmpeg already uses all cores. While `EVENTS_ENABLED=false`, finished uploads wait in the outbox table and are sent later.
 
 ### Nginx (optional)
 
 The API can serve everything by itself. [infra/nginx/nginx.conf](infra/nginx/nginx.conf) puts Nginx in front as a small CDN on <http://localhost:8000>: it serves the pages, forwards API calls and caches video files, and reports `HIT` or `MISS` in the `X-Cache-Status` header. The start command is in the file. This setup has not been run yet.
+
+### Monitoring (optional)
+
+The API offers its metrics at <http://localhost:8081/actuator/prometheus>, on a port that other computers cannot reach. A worker does the same when it is started with its own `METRICS_PORT`, for example 8082.
+
+- **Prometheus** collects them: `prometheus --config.file=infra/prometheus/prometheus.yml --storage.tsdb.path=<empty folder>`. [alerts.yml](infra/prometheus/alerts.yml) has rules for failing requests, videos that no worker picks up, events that do not reach Kafka and views that are not stored.
+- **Grafana** shows them: the dashboard is [streamtube.json](infra/grafana/dashboards/streamtube.json).
+- **Zipkin** shows traces. Set `TRACING_ENABLED=true` to send them. One trace covers a video from the end of its upload through the queue and the worker until it is published. Without Zipkin the trace ids are still in the logs of both programs.
+
+`docker compose up prometheus grafana zipkin` starts all three; this has not been tried yet. The configuration, every query of the dashboard and the alert rules were checked with a real Prometheus.
 
 Flyway creates the tables on first start. `docker-compose.yml` offers the infrastructure in containers as an alternative; it has not been tested yet.
 
@@ -76,6 +86,39 @@ Flyway creates the tables on first start. `docker-compose.yml` offers the infras
 The tests start temporary PostgreSQL, SeaweedFS and Kafka servers by themselves, so they need neither Docker nor your data. SeaweedFS must be downloaded first: `scripts/storage.ps1 -InstallOnly`, or point `SEAWEEDFS_BIN` at your own copy.
 
 The pipeline tests replace FFmpeg with a small stand-in program. `RealFfmpegTest` converts real clips and checks that all qualities line up; it is skipped when FFmpeg is neither on the `PATH` nor set in the `FFMPEG_PATH` and `FFPROBE_PATH` environment variables.
+
+### Load tests
+
+They need [k6](https://k6.io) and a database that you can throw away. Start the API once to create the tables, fill them with 20,000 videos using [seed.sql](load-tests/seed.sql), and restart the API:
+
+```sh
+psql -d streamtube_load -f load-tests/seed.sql
+k6 run load-tests/views.js     # everybody watches the same video; -e RATE=3000 for more
+k6 run load-tests/search.js
+k6 run load-tests/feed.js
+```
+
+Results on one laptop with 12 threads that also ran the database and k6:
+
+| Test | Load | 95% answered within |
+|---|---|---|
+| Views, all of one video | 2,000 per second | 68 ms |
+| Views, all of one video | 3,000 per second | 31 ms (right after the run above, fully warmed up) |
+| Search | 45 per second | 19 ms |
+| Search with a typing mistake | 5 per second | 22 ms |
+| Suggestions while typing | 50 per second | 17 ms |
+| Subscription feed | 100 per second | 12 ms |
+| Trending | 100 per second | 26 ms (measured before the last fix below) |
+| Video page | 100 per second | 9 ms |
+
+No request failed. The search kinds ran together, and so did the last three.
+
+Converting eight 20-second 1080p clips into four qualities took 68 seconds with one worker, about 25 seconds per minute of video. Three workers on the same laptop took 82 seconds. When Kafka was missing, the videos waited in the outbox and were converted once it was back. When two workers were killed in the middle of their jobs, the third one finished the videos.
+
+The load tests found two problems, both fixed:
+
+- A search with a typing mistake took up to 330 ms and found only 4 of about 800 videos about mountains for "montain". It compared the text with every video. Now each word is corrected with a list of known words, which takes 22 ms and finds all of them.
+- The trending list read every video on each visit. With 300,000 videos the query took 790 ms. Now it reads only the videos it may show and takes 8 ms.
 
 ## API
 
@@ -193,7 +236,7 @@ The player loads `master.m3u8`, which lists the qualities, and then fetches 6-se
 
 **Private videos.** The owner gets an address like `/private/{id}/{expiry}-{signature}/master.m3u8`. The signature covers the video and the expiry time, so it opens only this video, for 6 to 7 hours. Anyone who has the whole address can use it until then. Shared caches never store these files.
 
-Known limits: a video left open for longer than the link lasts must be reloaded. Deleting a video hides it at once, but its files stay in storage. After a video becomes private, a cache may keep serving copies for up to an hour.
+Known limits: a video left open for longer than the link lasts must be reloaded. Deleting a video hides it at once, but its files stay in storage. A worker that is killed leaves its temporary files behind. After a video becomes private, a cache may keep serving copies for up to an hour.
 
 ## How views are counted
 
@@ -211,7 +254,7 @@ Comments, likes and subscriptions change their row and the matching counter in o
 
 ## How videos are found
 
-**Search.** `video_search` holds the word stems of every public video, so "running" also finds "run". Title words weigh most, then tags and the channel name, then the description, and popular videos rank a little higher. If no video contains the words, videos with a similar spelling are shown instead, so "crciket" still finds "cricket". Database triggers update the index in the same transaction as the change.
+**Search.** `video_search` holds the word stems of every public video, so "running" also finds "run". Title words weigh most, then tags and the channel name, then the description, and popular videos rank a little higher. If no video contains the words, each unknown word is replaced by the most similar one that occurs in a video, so "crciket" still finds "cricket". Database triggers update the index in the same transaction as the change.
 
 **Trending.** Every 10 minutes the last 24 hours are added up: a view counts 1, a like or a comment 0.5, and everything loses 10% of its weight per hour. Quiet days are filled up with the newest videos.
 
@@ -229,10 +272,11 @@ This does not need Kafka: the `video.published` event is still sent for other se
 
 ```
 common/              shared by all services: events, storage client, error format
-core-api/            the REST API, split into modules: auth, channel, video, upload, playback, engagement, discovery, notification, playlist, outbox
+core-api/            the REST API, split into modules: auth, channel, video, upload, playback, engagement, discovery, notification, playlist, monitoring, outbox
 transcoder-worker/   converts uploaded videos, run as many as needed
 web-demo/            demo web pages in plain HTML and JavaScript
-infra/               Nginx configuration
+infra/               configuration of Nginx, Prometheus and Grafana
+load-tests/          k6 scripts and their test data
 scripts/             local development helpers
 ```
 
@@ -284,3 +328,9 @@ scripts/             local development helpers
 | Notifications are written by a job that finds new videos in the database | A Kafka consumer | Works without Kafka, and the mark on the video makes repeats impossible |
 | One notification row per subscriber | Collect them on read, like the feed | Each person has their own read state; the job keeps the many writes away from the person who publishes |
 | Hidden videos stay in a playlist but are not shown | Remove them | They come back in the same place if the owner shows them again |
+| Misspelled words are corrected with a table of known words | Compare the text with every title | Thousands of words instead of all videos, and a corrected word finds everything a correct one would |
+| Metrics on a separate local port | On the public port behind a login | Nothing has to be protected, and a mistake in the access rules cannot expose them |
+| Backlogs are counted in the database every 15 seconds | Read the lag from Kafka | Also shows videos that are stuck before Kafka, and works without it |
+| The trace id is saved with each outbox event | Start a new trace when it is sent | Otherwise the trace would end at the outbox, and the slow part comes after it |
+| Private links are hidden in traces | Record the full address | Whoever reads a trace could open the video |
+| Traces of jobs that run every few seconds are dropped | Keep everything | They would bury the interesting ones; their timings are still in the metrics |
