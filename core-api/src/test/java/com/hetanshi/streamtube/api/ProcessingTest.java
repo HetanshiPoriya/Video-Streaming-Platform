@@ -24,7 +24,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.messaging.converter.SimpleMessageConverter;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
@@ -41,8 +40,6 @@ class ProcessingTest extends IntegrationTest {
 
     @Autowired
     ProcessingService processing;
-    @Autowired
-    JdbcClient jdbc;
     @Autowired
     KafkaTemplate<String, String> kafka;
     @Value("${local.server.port}")

@@ -21,7 +21,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import software.amazon.awssdk.core.sync.RequestBody;
@@ -30,8 +29,6 @@ import tools.jackson.databind.JsonNode;
 
 class PlaybackTest extends IntegrationTest {
 
-    @Autowired
-    JdbcClient jdbc;
     @Autowired
     S3Client s3;
     @Autowired
@@ -193,10 +190,6 @@ class PlaybackTest extends IntegrationTest {
         mvc.perform(get("/api/studio/videos")).andExpect(status().isUnauthorized());
     }
 
-    private static MockHttpServletRequestBuilder as(Account account, MockHttpServletRequestBuilder request) {
-        return request.header("Authorization", "Bearer " + account.accessToken());
-    }
-
     private ResultActions savePosition(Account viewer, UUID id, int seconds) throws Exception {
         return send(as(viewer, put("/api/videos/{id}/progress", id)), "{\"positionSec\":" + seconds + "}");
     }
@@ -216,11 +209,6 @@ class PlaybackTest extends IntegrationTest {
     }
 
     private UUID video(String visibility, String status) {
-        UUID id = UUID.randomUUID();
-        jdbc.sql("""
-                INSERT INTO videos (id, channel_id, title, visibility, status, size_bytes, duration_sec, renditions)
-                SELECT ?, id, 'Test', ?, ?, 1, 100, '["360p", "720p"]' FROM channels WHERE handle = ?
-                """).params(id, visibility, status, owner.handle()).update();
-        return id;
+        return video(owner, visibility, status);
     }
 }

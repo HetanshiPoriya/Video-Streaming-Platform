@@ -10,12 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.simple.JdbcClient;
 
 class ChannelTest extends IntegrationTest {
-
-    @Autowired
-    JdbcClient jdbc;
 
     @Test
     void channelPageIsPublicAndHandleIsFlexible() throws Exception {

@@ -30,7 +30,6 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -42,8 +41,6 @@ class UploadTest extends IntegrationTest {
 
     private final HttpClient http = HttpClient.newHttpClient();
 
-    @Autowired
-    JdbcClient jdbc;
     @Autowired
     S3Client s3;
     @Autowired

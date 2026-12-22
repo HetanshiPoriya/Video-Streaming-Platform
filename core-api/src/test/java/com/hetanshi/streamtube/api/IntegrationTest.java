@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -24,6 +25,7 @@ import tools.jackson.databind.json.JsonMapper;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "streamtube.events.enabled=true",
         "streamtube.events.poll-interval=1h", // tests publish by hand
+        "streamtube.views.flush-interval=1h",
         "streamtube.upload.part-size=5MB"
 })
 @EmbeddedKafka(partitions = 6, topics = {Topics.VIDEO_UPLOADED, Topics.VIDEO_PROGRESS, Topics.VIDEO_READY,
@@ -39,6 +41,9 @@ abstract class IntegrationTest {
 
     @Autowired
     protected JsonMapper json;
+
+    @Autowired
+    protected JdbcClient jdbc;
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -70,6 +75,20 @@ abstract class IntegrationTest {
         JsonNode tokens = read(post("/api/auth/register", registration(email, handle))).get("tokens");
         return new Account(email, handle,
                 tokens.get("accessToken").asString(), tokens.get("refreshToken").asString());
+    }
+
+    protected static MockHttpServletRequestBuilder as(Account account, MockHttpServletRequestBuilder request) {
+        return request.header("Authorization", "Bearer " + account.accessToken());
+    }
+
+    /** Adds a 100-second video directly, without uploading a file. */
+    protected UUID video(Account owner, String visibility, String status) {
+        UUID id = UUID.randomUUID();
+        jdbc.sql("""
+                INSERT INTO videos (id, channel_id, title, visibility, status, size_bytes, duration_sec, renditions)
+                SELECT ?, id, 'Test', ?, ?, 1, 100, '["360p", "720p"]' FROM channels WHERE handle = ?
+                """).params(id, visibility, status, owner.handle()).update();
+        return id;
     }
 
     protected static String registration(String email, String handle) {

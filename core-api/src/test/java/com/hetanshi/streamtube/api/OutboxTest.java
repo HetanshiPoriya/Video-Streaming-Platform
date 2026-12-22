@@ -23,7 +23,6 @@ import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -40,8 +39,6 @@ class OutboxTest extends IntegrationTest {
     OutboxPublisher publisher;
     @Autowired
     TransactionTemplate transaction;
-    @Autowired
-    JdbcClient jdbc;
     @Autowired
     EmbeddedKafkaBroker broker;
 
