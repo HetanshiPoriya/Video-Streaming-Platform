@@ -43,7 +43,10 @@ public class ViewService {
         }
     }
 
-    /** Moves the waiting views to the videos. If this fails, nothing is removed and the next run tries again. */
+    /**
+     * Adds the waiting views to the videos and to the current hour, for the trending list.
+     * If this fails, nothing is removed and the next run tries again.
+     */
     @Scheduled(fixedDelayString = "${streamtube.views.flush-interval}")
     @Transactional
     public void flush() {
@@ -54,9 +57,12 @@ public class ViewService {
         }
         jdbc.sql("""
                 WITH taken AS (DELETE FROM pending_views RETURNING video_id),
-                     counts AS (SELECT video_id, count(*) AS views FROM taken GROUP BY video_id)
-                UPDATE videos SET view_count = view_count + counts.views
-                FROM counts WHERE videos.id = counts.video_id
+                     counts AS (SELECT video_id, count(*) AS views FROM taken GROUP BY video_id),
+                     added AS (UPDATE videos SET view_count = view_count + counts.views
+                               FROM counts WHERE videos.id = counts.video_id)
+                INSERT INTO hourly_views (video_id, hour, views)
+                SELECT video_id, date_trunc('hour', now()), views FROM counts
+                ON CONFLICT (video_id, hour) DO UPDATE SET views = hourly_views.views + EXCLUDED.views
                 """).update();
     }
 

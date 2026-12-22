@@ -65,6 +65,8 @@ streamtube:
     poll-interval: 500ms
   views:
     flush-interval: 60s
+  trending:
+    refresh-interval: 10m
   storage:
     endpoint: ${S3_ENDPOINT:http://localhost:9000}
     # Presigned URLs are signed for one host, so this must be the address the browser uses.
